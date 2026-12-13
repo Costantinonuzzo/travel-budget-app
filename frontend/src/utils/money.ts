@@ -30,3 +30,15 @@ export function sumMoney(amounts: readonly MoneyInput[]): Decimal {
 export function isBalanced(parts: readonly MoneyInput[], expectedTotal: MoneyInput): boolean {
   return sumMoney(parts).equals(toDecimal(expectedTotal));
 }
+
+const MONEY_INPUT = /^\d{1,10}([.,]\d{1,2})?$/;
+
+/**
+ * Importo digitato da una persona ("850", "850,5", "850.50") -> stringa per l'API ("850.50").
+ * Ritorna null se il testo non è un importo valido non negativo con al massimo 2 decimali.
+ */
+export function parseMoneyInput(text: string): string | null {
+  const trimmed = text.trim();
+  if (!MONEY_INPUT.test(trimmed)) return null;
+  return toDecimal(trimmed.replace(",", ".")).toFixed(2);
+}

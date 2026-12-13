@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/authStore";
-import { ApiClientError, apiFetch } from "./client";
+import { tokenResponse } from "@/test/mockApi";
+import { ApiClientError, apiFetch, refreshAccessToken } from "./client";
 
 const urlOf = (input: RequestInfo | URL): string =>
   input instanceof Request ? input.url : input instanceof URL ? input.href : input;
@@ -10,7 +11,7 @@ const json = (status: number, body: unknown) =>
 
 describe("apiFetch", () => {
   beforeEach(() => {
-    useAuthStore.setState({ accessToken: "scaduto", user: null });
+    useAuthStore.setState({ accessToken: "scaduto", user: null, status: "authenticated" });
   });
 
   it("con più 401 in parallelo esegue un solo refresh e ripete le richieste", async () => {
@@ -20,7 +21,7 @@ describe("apiFetch", () => {
       if (url.endsWith("/auth/refresh")) {
         refreshCalls += 1;
         return new Promise<Response>((resolve) =>
-          setTimeout(() => resolve(json(200, { access_token: "nuovo" })), 10),
+          setTimeout(() => resolve(json(200, tokenResponse("nuovo"))), 10),
         );
       }
       const auth = new Headers(init?.headers).get("Authorization");
@@ -52,6 +53,32 @@ describe("apiFetch", () => {
 
     await expect(apiFetch("/trips")).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
     expect(useAuthStore.getState().accessToken).toBeNull();
+    expect(useAuthStore.getState().status).toBe("anonymous");
+  });
+
+  it("se un'altra scheda ha appena ruotato il cookie, il secondo tentativo di refresh riesce", async () => {
+    let attempts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        attempts += 1;
+        return Promise.resolve(
+          attempts === 1
+            ? json(401, { error: { code: "REFRESH_TOKEN_INVALID", message: "x" } })
+            : json(200, tokenResponse("dalla-seconda")),
+        );
+      }),
+    );
+
+    await expect(refreshAccessToken()).resolves.toBe("dalla-seconda");
+    expect(attempts).toBe(2);
+    expect(useAuthStore.getState().status).toBe("authenticated");
+  });
+
+  it("senza rete non chiude una sessione già attiva", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(refreshAccessToken()).resolves.toBeNull();
+    expect(useAuthStore.getState().status).toBe("authenticated");
   });
 
   it("converte il formato errori standard in ApiClientError", async () => {

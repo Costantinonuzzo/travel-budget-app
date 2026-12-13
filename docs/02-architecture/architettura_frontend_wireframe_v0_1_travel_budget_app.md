@@ -62,7 +62,8 @@ L'interfaccia copre due contesti d'uso distinti: **desktop** durante la pianific
 
 ### 3.1 Mappa delle Rotte
 *   **Rotte Pubbliche / Auth:** `/login`, `/register`, `/invites/:inviteCode` (anteprima pubblica del viaggio).
-*   **Rotte Workspace:** `/trips` (dashboard dei propri viaggi).
+*   **Rotte Workspace:** `/trips` (dashboard dei propri viaggi), `/trips/new` (creazione viaggio).
+*   **Panoramica del viaggio (`/trips/:tripId`):** dettagli, link di invito con copia e rigenerazione (`ADMIN`), la propria partecipazione (stato e budget), elenco partecipanti con cambio ruolo (`ADMIN`), impostazioni ed eliminazione (`ADMIN`), uscita dal viaggio.
 *   **Shell del Singolo Viaggio (`/trips/:tripId/...`):**
     *   `/trips/:tripId/board` — Lavagna Proposte & Voti.
     *   `/trips/:tripId/activity` — Storico Attività (Audit Log).

@@ -37,13 +37,32 @@ class Settings(BaseSettings):
     jwt_audience: str = "travel-budget-web"
     access_token_expire_minutes: int = Field(default=30, ge=5, le=60)
     refresh_token_expire_days: int = Field(default=14, ge=1, le=30)
+    # Un refresh token appena ruotato, se riusato entro questa finestra, è trattato come
+    # una corsa tra schede del browser e non come furto (niente revoca della famiglia).
+    refresh_reuse_grace_seconds: int = Field(default=20, ge=0, le=120)
 
     cookie_secure: bool = False
-    cors_origins: list[str] = ["http://localhost:5173"]
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @property
     def is_production(self) -> bool:
         return self.app_env is AppEnv.PRODUCTION
+
+    @property
+    def trusted_origins(self) -> frozenset[str]:
+        """Origini accettate dal controllo CSRF sugli endpoint a cookie.
+
+        Fuori dalla produzione localhost e 127.0.0.1 sono equivalenti: chi apre il
+        frontend con l'uno o con l'altro non deve perdere la sessione al ricarico.
+        """
+        origins = set(self.cors_origins)
+        if not self.is_production:
+            for origin in self.cors_origins:
+                if "://localhost:" in origin:
+                    origins.add(origin.replace("://localhost:", "://127.0.0.1:"))
+                elif "://127.0.0.1:" in origin:
+                    origins.add(origin.replace("://127.0.0.1:", "://localhost:"))
+        return frozenset(origins)
 
     @model_validator(mode="after")
     def _enforce_production_safety(self) -> Self:
