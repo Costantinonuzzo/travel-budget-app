@@ -2,6 +2,15 @@
 
 from app.models.audit_log import AuditAction, AuditEntity, AuditLog
 from app.models.base import Base
+from app.models.item import (
+    ItemCategory,
+    ItemParticipant,
+    ItemStatus,
+    ItemVote,
+    PricingMode,
+    TripItem,
+    VoteValue,
+)
 from app.models.refresh_token import RefreshToken
 from app.models.trip import (
     BudgetVisibility,
@@ -19,11 +28,18 @@ __all__ = [
     "AuditLog",
     "Base",
     "BudgetVisibility",
+    "ItemCategory",
+    "ItemParticipant",
+    "ItemStatus",
+    "ItemVote",
     "MemberRole",
     "ParticipationStatus",
+    "PricingMode",
     "RefreshToken",
     "Trip",
+    "TripItem",
     "TripMember",
     "TripStatus",
     "User",
+    "VoteValue",
 ]
