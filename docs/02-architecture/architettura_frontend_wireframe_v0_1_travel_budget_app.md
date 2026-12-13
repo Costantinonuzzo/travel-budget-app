@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.0 (Scope `v0.1` + predisposizione PWA / Capacitor)
+**Versione:** 1.0 (Scope `v0.1` + predisposizione PWA / Capacitor) — aggiornata a ogni taglio della Fase B (ultimo: spese reali)
 
 **Riferimenti:** `user-flows.md`, `business-rules.md`, `api-endpoints.md`, `system-design.md`, `roadmap.md`
 
@@ -116,7 +116,7 @@ Se l'utente autenticato ha ruolo `VIEWER`, il componente `RoleGuard` nasconde au
     *   **Banner Emergenza (condizionale):** Visibile in alto se esistono tappe in stato `NEEDS_RESCHEDULE` dopo una riduzione delle date del viaggio.
     *   **Lista Cronologica per Giorno:** Blocchi `Giorno 1`, `Giorno 2`, ecc. Le tappe `is_multi_day` (es. hotel) appaiono come badge compatto in cima ai giorni coperti.
     *   **Azioni Rapide sulla Tappa:** Toggle *"Partecipo / Non partecipo"* (`PUT /items/{id}/participation`) e pulsante **"Registra pagamento / acconto"** che apre il form spesa con `linked_item_id`, titolo e categoria precompilati.
-    *   **Implementato in `v0.1` (Fase B):** giorni numerati dall'inizio del viaggio (*"Giorno 2 · martedì 11 agosto"*), tappe in ordine di orario, tappe di più giorni come badge su ogni giorno coperto e con la scheda completa in *"Alloggi e tappe di più giorni"*, sezione *"Senza data"*, banner *"N tappe da riprogrammare"* con *Sposta*, *Riconferma* ed *Elimina* per l'`ADMIN`. La casella *Partecipo* compare solo ai membri confermati e risponde subito al clic. Il pulsante *Registra pagamento* arriva con il taglio spese.
+    *   **Implementato in `v0.1` (Fase B):** giorni numerati dall'inizio del viaggio (*"Giorno 2 · martedì 11 agosto"*), tappe in ordine di orario, tappe di più giorni come badge su ogni giorno coperto e con la scheda completa in *"Alloggi e tappe di più giorni"*, sezione *"Senza data"*, banner *"N tappe da riprogrammare"* con *Sposta*, *Riconferma* ed *Elimina* per l'`ADMIN`. La casella *Partecipo* compare solo ai membri confermati e risponde subito al clic. Sotto ogni tappa compaiono il badge *Acconto versato* o *Pagata* con l'importo e il link *Registra pagamento* (o *Registra il saldo*), che apre la scheda Spese con tappa, titolo, categoria e importo ancora da pagare già compilati.
 
 ### 4.4 Schermata 4 — Spese Reali, Form Rapido & Pareggio Conti
 *Obiettivo: registrare una spesa da smartphone in meno di 15 secondi con quadratura garantita.*
@@ -131,6 +131,7 @@ Se l'utente autenticato ha ruolo `VIEWER`, il componente `RoleGuard` nasconde au
         *   `Percentuale` (input `%` con indicatore live fino a `100.00%`).
         *   `Importi esatti` (input importi con contatore residuo fino a `0.00`).
     *   *Regola UX:* Il pulsante **Salva** si abilita solo quando la quadratura di paganti e quote è esatta.
+*   **Implementato in `v0.1` (Fase B, taglio 5):** scheda *Spese* (route `/trips/:tripId/expenses`, caricata solo quando serve) per i partecipanti. Form nella pagina con importo, data, descrizione, categoria, *Collega a una tappa* con la casella *È un acconto*, *Ha pagato* (default chi registra) o *Hanno pagato più persone* con la somma in tempo reale, e quattro modalità: *In parti uguali* (i confermati, elencati), *Solo alcuni* (caselle), *Percentuali* e *Importi esatti* con il messaggio *Totale X% su 100%* o *Restano da assegnare X €*. Salva resta disabilitato finché paganti e quote non quadrano; la `Idempotency-Key` nasce a ogni apertura del form. Elenco con totale del gruppo e propria quota, filtri *per categoria* e *per chi ha pagato*, badge *Acconto · tappa* o *Pagamento · tappa*, quote a scomparsa, *Modifica* ed *Elimina* per chi ha inserito o pagato la spesa e per l'admin. Chi si è ritirato vede le spese in sola consultazione. Dopo ogni scrittura si rileggono `['expenses', id]`, `['budget', id]` e `['items', id]` (lo stato di pagamento delle tappe).
 *   **Bilancio & Rimborsi (`GET /balances`):**
     *   **Saldi Netti:** Lista partecipanti con chip verde (creditore) o rosso (debitore). I membri in stato `WITHDRAWN_OPEN_BALANCE` mostrano il badge *"Ritirato — saldo aperto"*.
     *   **Piano Rimborsi Minimi (*Min-Cash-Flow*):** Card chiare (es. *"Luca → Marco: 33,33 €"*) con pulsante **"Segna come saldato"** (`POST /settlements`) e sezione inferiore con lo storico dei rimborsi già effettuati.
@@ -148,7 +149,7 @@ Questa mappa collega direttamente `api-endpoints.md` alle query key di **TanStac
 | Simula impatto di una proposta | `POST /trips/{id}/budget/simulate` | nessuna *(sola lettura)* |
 | Conferma proposta nell'itinerario | `POST /trips/{id}/items/{itemId}/confirm` | `['items', id]`, `['budget', id]`, `['audit', id]` |
 | Toggle *"Non partecipo"* su tappa | `PUT /trips/{id}/items/{itemId}/participation` | `['items', id]`, `['budget', id]` |
-| Creazione / Modifica / Delete spesa | `POST/PATCH/DELETE /trips/{id}/expenses` | `['expenses', id]`, `['balances', id]`, `['budget', id]` |
+| Creazione / Modifica / Delete spesa | `POST/PATCH/DELETE /trips/{id}/expenses` | `['expenses', id]`, `['balances', id]`, `['budget', id]`, `['items', id]` *(stato di pagamento delle tappe)* |
 | Registrazione rimborso saldato | `POST /trips/{id}/settlements` | `['balances', id]`, `['settlements', id]` *(non tocca `budget`)* |
 | Cambio date del viaggio | `PATCH /trips/{id}` | `['trip', id]`, `['items', id]`, `['budget', id]` |
 | Cambio ruolo di un membro | `PATCH /trips/{id}/members/{userId}` | `['members', id]`, `['trip', id]`, `['items', id]` *(i `VIEWER` non contano nelle quote)* |
