@@ -67,8 +67,10 @@ login_per_account = SlidingWindowRateLimiter("login_account", limit=10, window_s
 login_per_ip = SlidingWindowRateLimiter("login_ip", limit=50, window_seconds=15 * 60)
 register_per_ip = SlidingWindowRateLimiter("register_ip", limit=10, window_seconds=60 * 60)
 refresh_per_ip = SlidingWindowRateLimiter("refresh_ip", limit=120, window_seconds=5 * 60)
+# Anteprima e ingresso tramite invito: frena chi prova codici a caso
+invite_per_ip = SlidingWindowRateLimiter("invite_ip", limit=60, window_seconds=5 * 60)
 
-ALL_LIMITERS = (login_per_account, login_per_ip, register_per_ip, refresh_per_ip)
+ALL_LIMITERS = (login_per_account, login_per_ip, register_per_ip, refresh_per_ip, invite_per_ip)
 
 
 def reset_all_limiters() -> None:

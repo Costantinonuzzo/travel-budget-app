@@ -8,7 +8,7 @@ router = APIRouter(prefix="/users", tags=["Utenti"])
 
 @router.get("/me", summary="Profilo dell'utente corrente")
 async def read_me(user: CurrentUser) -> UserOut:
-    # La lista sintetica dei viaggi arriverà con il taglio "viaggi e inviti"
+    # I viaggi dell'utente si leggono da GET /trips
     return UserOut.model_validate(user)
 
 
