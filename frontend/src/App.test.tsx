@@ -6,6 +6,7 @@ import { apiError, jsonResponse, mockApi, tokenResponse } from "@/test/mockApi";
 import { renderApp, resetAuthStore } from "@/test/renderApp";
 
 const noSession = () => apiError(401, "REFRESH_TOKEN_INVALID");
+const NO_TRIPS = { "GET /api/v1/trips": () => jsonResponse(200, []) };
 
 describe("App: sessione e autenticazione", () => {
   beforeEach(() => {
@@ -13,22 +14,23 @@ describe("App: sessione e autenticazione", () => {
   });
 
   it("senza sessione valida porta alla pagina di accesso", async () => {
-    mockApi({ "POST /api/v1/auth/refresh": noSession });
+    mockApi({ "POST /api/v1/auth/refresh": noSession, ...NO_TRIPS });
     renderApp("/");
     expect(await screen.findByRole("heading", { name: "Accedi" })).toBeInTheDocument();
     expect(useAuthStore.getState().status).toBe("anonymous");
   });
 
   it("ripristina la sessione dal cookie dopo un ricaricamento", async () => {
-    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()) });
+    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()), ...NO_TRIPS });
     renderApp("/");
-    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "I tuoi viaggi" })).toBeInTheDocument();
     expect(useAuthStore.getState().accessToken).toBe("access-1");
   });
 
   it("accede con email e password e mostra la home", async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
+      ...NO_TRIPS,
       "POST /api/v1/auth/refresh": noSession,
       "POST /api/v1/auth/login": () => jsonResponse(200, tokenResponse()),
     });
@@ -38,13 +40,14 @@ describe("App: sessione e autenticazione", () => {
     await user.type(screen.getByLabelText("Password"), "viaggio-a-lisbona");
     await user.click(screen.getByRole("button", { name: "Accedi" }));
 
-    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "I tuoi viaggi" })).toBeInTheDocument();
     expect(calls).toContain("POST /api/v1/auth/login");
   });
 
   it("mostra un messaggio chiaro con credenziali errate", async () => {
     const user = userEvent.setup();
     mockApi({
+      ...NO_TRIPS,
       "POST /api/v1/auth/refresh": noSession,
       "POST /api/v1/auth/login": () => apiError(401, "INVALID_CREDENTIALS", "Email o password non corretti."),
     });
@@ -59,7 +62,7 @@ describe("App: sessione e autenticazione", () => {
 
   it("in registrazione valida la password prima di chiamare il server", async () => {
     const user = userEvent.setup();
-    const { calls } = mockApi({ "POST /api/v1/auth/refresh": noSession });
+    const { calls } = mockApi({ "POST /api/v1/auth/refresh": noSession, ...NO_TRIPS });
     renderApp("/register");
 
     await user.type(await screen.findByLabelText("Nome visualizzato"), "Marco");
@@ -76,6 +79,7 @@ describe("App: sessione e autenticazione", () => {
   it("mostra sotto il campo l'errore di password del server", async () => {
     const user = userEvent.setup();
     mockApi({
+      ...NO_TRIPS,
       "POST /api/v1/auth/refresh": noSession,
       "POST /api/v1/auth/register": () =>
         apiError(422, "VALIDATION_ERROR", "I dati inviati non rispettano lo schema atteso.", {
@@ -105,6 +109,7 @@ describe("App: sessione e autenticazione", () => {
   it("dopo la registrazione entra direttamente nell'app", async () => {
     const user = userEvent.setup();
     mockApi({
+      ...NO_TRIPS,
       "POST /api/v1/auth/refresh": noSession,
       "POST /api/v1/auth/register": () => jsonResponse(201, tokenResponse()),
     });
@@ -116,12 +121,13 @@ describe("App: sessione e autenticazione", () => {
     await user.type(screen.getByLabelText("Conferma password"), "tre gatti a Lisbona");
     await user.click(screen.getByRole("button", { name: "Crea account" }));
 
-    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "I tuoi viaggi" })).toBeInTheDocument();
   });
 
   it("esce e torna alla pagina di accesso", async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
+      ...NO_TRIPS,
       "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()),
       "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
     });
@@ -135,8 +141,8 @@ describe("App: sessione e autenticazione", () => {
   });
 
   it("chi è già autenticato non vede la pagina di accesso", async () => {
-    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()) });
+    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()), ...NO_TRIPS });
     renderApp("/login");
-    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "I tuoi viaggi" })).toBeInTheDocument();
   });
 });

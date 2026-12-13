@@ -291,7 +291,11 @@ CREATE INDEX idx_expenses_linked_item ON expenses(linked_item_id) WHERE linked_i
 
 -- Consultazione rapida saldi e storico attività
 CREATE INDEX idx_settlements_trip ON settlements(trip_id);
-CREATE INDEX idx_audit_logs_trip_time ON audit_logs(trip_id, created_at DESC);
+-- Storico per viaggio dal più recente, con paginazione a cursore su id (?before=<id>)
+CREATE INDEX idx_audit_logs_trip_id ON audit_logs(trip_id, id);
+
+-- "I miei viaggi": la PK di trip_members parte da trip_id, serve l'indice per utente
+CREATE INDEX idx_trip_members_user ON trip_members(user_id);
 
 -- Sessioni attive per utente e pulizia periodica dei token scaduti
 CREATE INDEX idx_refresh_tokens_user_active ON refresh_tokens(user_id) WHERE revoked_at IS NULL;

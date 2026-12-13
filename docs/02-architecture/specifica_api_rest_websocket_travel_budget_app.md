@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza (implementazione Fase B)
+**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B)
 
 **Riferimenti:** `database-schema.md`, `business-rules.md`, `roadmap.md`
 
@@ -72,24 +72,25 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/users/me` | `AUTH` | Profilo utente corrente e lista sintetica dei propri viaggi (la lista arriva con il taglio Viaggi; fino ad allora solo il profilo). |
+| `GET` | `/users/me` | `AUTH` | Profilo dell'utente corrente. I suoi viaggi si leggono da `GET /trips`. |
 | `PATCH` | `/users/me` | `AUTH` | Aggiorna `display_name` o `preferred_currency`. |
 
 ### 2.2 Viaggi, Inviti e Membri
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `POST` | `/trips` | `AUTH` | Crea un nuovo viaggio (il creatore diventa `ADMIN` + `CONFIRMED`). |
-| `GET` | `/trips/{trip_id}` | `VIEWER+` | Dettagli generali del viaggio (date, valuta, conteggio membri). Per l'`ADMIN` include anche `invite_code` e `invite_expires_at`. |
-| `PATCH` | `/trips/{trip_id}` | `ADMIN` | Modifica titolo, date o `budget_visibility`. Se le date si accorciano, sposta automaticamente le tappe fuori range in `NEEDS_RESCHEDULE`. |
-| `DELETE` | `/trips/{trip_id}` | `ADMIN` | Elimina o archivia il viaggio. |
+| `GET` | `/trips` | `AUTH` | Viaggi di cui l'utente è membro (esclusi quelli da cui è uscito), dal più recente: titolo, destinazione, date, valuta, numero di partecipanti, il proprio ruolo e il proprio stato. |
+| `POST` | `/trips` | `AUTH` | Crea un nuovo viaggio (il creatore diventa `ADMIN` + `CONFIRMED`). Body: `title` (obbligatorio, max 150), `destination`, `start_date`, `end_date`, `base_currency` (default: valuta preferita dell'utente), `budget_visibility` (default `PRIVATE`) e `personal_budget_limit` facoltativo dell'organizzatore. Risponde `201` con lo stesso corpo di `GET /trips/{trip_id}`. |
+| `GET` | `/trips/{trip_id}` | `VIEWER+` | Dettagli generali del viaggio (date, valuta, conteggio membri) con `my_role`, `my_participation_status` e `my_personal_budget_limit`. Per l'`ADMIN` include anche `invite: { invite_code, invite_expires_at }`, per gli altri `invite` è `null`. |
+| `PATCH` | `/trips/{trip_id}` | `ADMIN` | Modifica titolo, destinazione, date o `budget_visibility` (aggiornamento parziale: `null` svuota destinazione e date). La valuta base non è modificabile. Se le date si accorciano, sposta automaticamente le tappe fuori range in `NEEDS_RESCHEDULE` (dal taglio Proposte). |
+| `DELETE` | `/trips/{trip_id}` | `ADMIN` | Elimina il viaggio con membri e storico (`204`). Dal taglio Spese, un viaggio con spese o rimborsi registrati viene archiviato invece che eliminato. |
 | `POST` | `/trips/{trip_id}/invite/regenerate` | `ADMIN` | Genera un nuovo `invite_code` (il precedente smette subito di funzionare) con nuova scadenza. Body opzionale: `{ "expires_in_days": 14 }` (da 1 a 30, default 14). |
-| `GET` | `/invites/{invite_code}` | `PUBLIC` | Anteprima pubblica in sola lettura del viaggio (titolo, destinazione, date) prima di registrarsi. Codice inesistente: `404`; codice scaduto: `410 INVITE_EXPIRED`. |
-| `POST` | `/invites/{invite_code}/join` | `AUTH` | Aggiunge l'utente al viaggio come `EDITOR` (impostando subito stato e budget opzionale). Stessi errori dell'anteprima; se l'utente è già membro risponde `200` senza modifiche. |
+| `GET` | `/invites/{invite_code}` | `PUBLIC` | Anteprima pubblica in sola lettura del viaggio prima di registrarsi: titolo, destinazione, date, valuta, `organizer_name` e `member_count`. Se la richiesta porta un Bearer valido di un membro, `member_trip_id` contiene l'id del viaggio (il client lo apre direttamente), altrimenti è `null`. Codice inesistente: `404`; codice scaduto: `410 INVITE_EXPIRED`. Massimo 60 richieste ogni 5 minuti per IP, insieme a `join`. |
+| `POST` | `/invites/{invite_code}/join` | `AUTH` | Aggiunge l'utente al viaggio come `EDITOR` (impostando subito stato `CONFIRMED`/`MAYBE` e budget opzionale; body facoltativo, default `CONFIRMED`) e risponde `201`. Stessi errori dell'anteprima; se l'utente è già membro risponde `200` senza modifiche. Chi era uscito (`LEFT`) rientra come `EDITOR`. |
 | `GET` | `/trips/{trip_id}/members` | `PARTICIPANT` | Lista membri e stati. **Privacy:** `personal_budget_limit` è sempre `null` per gli altri utenti se `budget_visibility = 'PRIVATE'`. |
 | `PATCH` | `/trips/{trip_id}/members/me` | `PARTICIPANT` | Aggiorna il proprio `participation_status` (`CONFIRMED`/`MAYBE`) o il proprio `personal_budget_limit`. |
-| `PATCH` | `/trips/{trip_id}/members/{user_id}` | `ADMIN` | Cambia il ruolo (`ADMIN`, `EDITOR`, `VIEWER`) di un membro. |
-| `POST` | `/trips/{trip_id}/members/me/leave` | `PARTICIPANT` | Uscita dal viaggio: passa a `LEFT` se saldo = `0.00` e nessuna spesa collegata, altrimenti passa a `WITHDRAWN_OPEN_BALANCE` (restituendo il saldo residuo). |
+| `PATCH` | `/trips/{trip_id}/members/{user_id}` | `ADMIN` | Cambia il ruolo (`ADMIN`, `EDITOR`, `VIEWER`) di un membro. Il viaggio deve conservare almeno un `ADMIN` attivo: togliere il ruolo all'ultimo risponde `409 LAST_ADMIN`. |
+| `POST` | `/trips/{trip_id}/members/me/leave` | `VIEWER+` | Uscita dal viaggio: passa a `LEFT` se saldo = `0.00` e nessuna spesa collegata, altrimenti passa a `WITHDRAWN_OPEN_BALANCE` (restituendo il saldo residuo in `open_balance`). L'ultimo `ADMIN` non può uscire (`409 LAST_ADMIN`): deve prima nominare un altro admin, oppure eliminare il viaggio se è rimasto solo. Anche un `VIEWER` può uscire. |
 
 **Esempio — `POST /api/v1/invites/{invite_code}/join` (Request):**
 ```json
@@ -235,9 +236,9 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/trips/{trip_id}/audit-logs` | `PARTICIPANT` | Storico immutabile, dal più recente, di creazioni, modifiche ed eliminazioni su spese, rimborsi, proposte confermate, membri e viaggio. Paginazione a cursore (`?limit=50&before=<id>`), filtro opzionale `?entity_type=EXPENSE`. Non esistono endpoint di modifica o cancellazione. |
+| `GET` | `/trips/{trip_id}/audit-logs` | `PARTICIPANT` | Storico immutabile, dal più recente, di creazioni, modifiche ed eliminazioni su spese, rimborsi, proposte confermate, membri e viaggio. Paginazione a cursore (`?limit=50&before=<id>`, `limit` da 1 a 100), filtro opzionale `?entity_type=EXPENSE`. Risposta: `{ items: [{ id, entity_type, entity_id, action, actor_id, actor_name, old_values, new_values, created_at }], next_before }` (`next_before` è `null` sull'ultima pagina). Non esistono endpoint di modifica o cancellazione. |
 
-**Privacy:** le voci relative a `MEMBER` non riportano mai `personal_budget_limit` nei campi `old_values` / `new_values` (il campo viene omesso in scrittura).
+**Privacy:** le voci relative a `MEMBER` non riportano mai `personal_budget_limit` nei campi `old_values` / `new_values` (il campo viene omesso in scrittura, e un cambio del solo budget non genera alcuna voce). Le voci `TRIP` di rigenerazione dell'invito registrano la nuova scadenza, mai il codice.
 
 ## 3. Formato Standard degli Errori e Codici Applicativi
 
@@ -262,6 +263,8 @@ Tutte le risposte di errore seguono uno schema coerente gestito da un *exception
 | `403` | `FORBIDDEN_ROLE` | Un `VIEWER` tenta di leggere spese o un `EDITOR` chiama un endpoint riservato ad `ADMIN`. |
 | `404` | `RESOURCE_NOT_FOUND` | Viaggio, item o codice invito inesistente (usato anche se l'utente non è membro del viaggio per non esporne l'esistenza). |
 | `409` | `EMAIL_ALREADY_REGISTERED` | Registrazione con un'email già presente (confronto senza maiuscole). |
+| `409` | `LAST_ADMIN` | Cambio di ruolo o uscita che lascerebbe il viaggio senza `ADMIN` attivi. |
+| `409` | `MEMBER_NOT_ACTIVE` | Un membro `WITHDRAWN_OPEN_BALANCE` prova a cambiare stato o budget. |
 | `409` | `IDEMPOTENCY_KEY_REUSED` | Stessa `Idempotency-Key` inviata con un payload diverso. |
 | `410` | `INVITE_EXPIRED` | Codice invito scaduto: l'`ADMIN` deve rigenerarlo. |
 | `409` | `PAYERS_SUM_MISMATCH` | La somma di `expense_payers` differisce da `amount_base`. |

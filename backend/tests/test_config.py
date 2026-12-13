@@ -51,3 +51,11 @@ def test_insecure_production_configuration_is_rejected(
 def test_development_defaults_are_allowed_outside_production() -> None:
     settings = Settings(_env_file=None, app_env="development")
     assert settings.jwt_secret_key == DEV_JWT_SECRET
+
+
+def test_localhost_and_loopback_are_equivalent_only_outside_production() -> None:
+    dev = Settings(_env_file=None, app_env="development", cors_origins=["http://localhost:5173"])
+    assert dev.trusted_origins == {"http://localhost:5173", "http://127.0.0.1:5173"}
+
+    prod = _settings(cors_origins=["https://app.example.com"])
+    assert prod.trusted_origins == {"https://app.example.com"}

@@ -48,6 +48,22 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.app_env is AppEnv.PRODUCTION
 
+    @property
+    def trusted_origins(self) -> frozenset[str]:
+        """Origini accettate dal controllo CSRF sugli endpoint a cookie.
+
+        Fuori dalla produzione localhost e 127.0.0.1 sono equivalenti: chi apre il
+        frontend con l'uno o con l'altro non deve perdere la sessione al ricarico.
+        """
+        origins = set(self.cors_origins)
+        if not self.is_production:
+            for origin in self.cors_origins:
+                if "://localhost:" in origin:
+                    origins.add(origin.replace("://localhost:", "://127.0.0.1:"))
+                elif "://127.0.0.1:" in origin:
+                    origins.add(origin.replace("://127.0.0.1:", "://localhost:"))
+        return frozenset(origins)
+
     @model_validator(mode="after")
     def _enforce_production_safety(self) -> Self:
         """In produzione l'app non deve partire con valori di sviluppo o insicuri."""

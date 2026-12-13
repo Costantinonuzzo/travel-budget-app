@@ -56,7 +56,7 @@ def require_trusted_origin(request: Request) -> None:
     origini consentite. I browser lo inviano sempre nelle richieste POST via fetch.
     """
     origin = request.headers.get("origin")
-    if origin is None or origin not in settings.cors_origins:
+    if origin is None or origin not in settings.trusted_origins:
         raise AppError(
             "CSRF_ORIGIN_REJECTED",
             "Origine della richiesta non consentita.",

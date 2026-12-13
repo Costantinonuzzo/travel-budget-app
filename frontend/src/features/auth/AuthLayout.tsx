@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+export { FormAlert, SubmitButton } from "@/components/ui";
+
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
@@ -12,26 +14,5 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         {children}
       </div>
     </main>
-  );
-}
-
-export function FormAlert({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-      {message}
-    </div>
-  );
-}
-
-export function SubmitButton({ pending, children }: { pending: boolean; children: ReactNode }) {
-  return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="w-full cursor-pointer rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
-    >
-      {children}
-    </button>
   );
 }

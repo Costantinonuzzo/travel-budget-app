@@ -1,13 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router";
+import { FullPageSpinner } from "@/components/ui";
 import { useAuthStore } from "@/stores/authStore";
-
-function FullPageSpinner() {
-  return (
-    <main className="flex min-h-screen items-center justify-center" aria-busy="true">
-      <p className="text-sm text-slate-500">Caricamento…</p>
-    </main>
-  );
-}
 
 /** Pagine riservate: senza sessione si va al login, ricordando dove si voleva andare. */
 export function RequireAuth() {
@@ -24,6 +17,6 @@ export function RequireAuth() {
 export function GuestOnly() {
   const status = useAuthStore((s) => s.status);
   if (status === "unknown") return <FullPageSpinner />;
-  if (status === "authenticated") return <Navigate to="/" replace />;
+  if (status === "authenticated") return <Navigate to="/trips" replace />;
   return <Outlet />;
 }
