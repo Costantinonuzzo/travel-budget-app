@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy.engine import make_url
 
 DEFAULT_TEST_DATABASE_URL = (
-    "postgresql+asyncpg://travel_app:travel_dev_password@localhost:5432/travel_budget_test"
+    "postgresql+asyncpg://travel_app:travel_dev_password@127.0.0.1:5432/travel_budget_test"
 )
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
 
@@ -28,6 +28,7 @@ if not (make_url(TEST_DATABASE_URL).database or "").endswith("_test"):
 
 # Da impostare PRIMA di importare l'app: settings ed engine si leggono all'import.
 os.environ["APP_ENV"] = "test"
+os.environ["DEBUG"] = "false"  # con DEBUG=true Starlette sostituisce gli handler di errore
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
 import pytest  # noqa: E402

@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str = (
-        f"postgresql+asyncpg://travel_app:{DEV_DB_PASSWORD}@localhost:5432/travel_budget"
+        f"postgresql+asyncpg://travel_app:{DEV_DB_PASSWORD}@127.0.0.1:5432/travel_budget"
     )
 
     jwt_secret_key: str = DEV_JWT_SECRET
