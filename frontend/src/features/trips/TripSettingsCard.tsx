@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { describeApiError } from "@/api/errors";
 import { Card, FormAlert } from "@/components/ui";
+import { itemKeys } from "@/features/board-itinerary/api";
 import { deleteTrip, type TripDetail, tripKeys, updateTrip } from "./api";
 import { ConfirmAction } from "./ConfirmAction";
 import type { TripFormValues } from "./schemas";
@@ -27,6 +28,8 @@ export function TripSettingsCard({ trip }: { trip: TripDetail }) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: tripKeys.all }),
       queryClient.invalidateQueries({ queryKey: tripKeys.members(trip.id) }),
+      // Cambiando le date alcune tappe possono passare a "Da riprogrammare"
+      queryClient.invalidateQueries({ queryKey: itemKeys.list(trip.id) }),
     ]);
     setSaved(true);
   };
@@ -37,6 +40,7 @@ export function TripSettingsCard({ trip }: { trip: TripDetail }) {
       await deleteTrip(trip.id);
       queryClient.removeQueries({ queryKey: tripKeys.detail(trip.id) });
       queryClient.removeQueries({ queryKey: tripKeys.members(trip.id) });
+      queryClient.removeQueries({ queryKey: itemKeys.list(trip.id) });
       await queryClient.invalidateQueries({ queryKey: tripKeys.all });
       await navigate("/trips", { replace: true });
     } catch (error) {

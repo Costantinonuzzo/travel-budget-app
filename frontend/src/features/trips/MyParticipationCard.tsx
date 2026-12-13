@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { describeApiError } from "@/api/errors";
 import { FormField } from "@/components/FormField";
 import { Button, Card, FormAlert } from "@/components/ui";
+import { itemKeys } from "@/features/board-itinerary/api";
 import { type TripDetail, tripKeys, updateMyMembership } from "./api";
 import { StatusChoice } from "./StatusChoice";
 import { type ParticipationInput, type ParticipationValues, participationSchema } from "./schemas";
@@ -43,6 +44,8 @@ export function MyParticipationCard({ trip }: { trip: TripDetail }) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: tripKeys.members(trip.id) }),
         queryClient.invalidateQueries({ queryKey: tripKeys.all }),
+        // Le quote a testa contano solo i confermati
+        queryClient.invalidateQueries({ queryKey: itemKeys.list(trip.id) }),
       ]);
       reset(undefined, { keepValues: true });
       setMessage({ text: "Modifiche salvate.", tone: "success" });

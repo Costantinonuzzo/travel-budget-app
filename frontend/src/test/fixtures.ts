@@ -1,3 +1,4 @@
+import type { TripItem } from "@/features/board-itinerary/api";
 import type { InvitePreview, Member, TripDetail, TripSummary } from "@/features/trips/api";
 import { USER } from "./mockApi";
 
@@ -71,4 +72,50 @@ export function invitePreview(overrides: Partial<InvitePreview> = {}): InvitePre
 /** Corpo JSON di una richiesta intercettata da mockApi. */
 export function bodyOf(init: RequestInit | undefined): unknown {
   return typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+}
+
+export function tripItem(overrides: Partial<TripItem> = {}): TripItem {
+  return {
+    id: "i-1",
+    title: "Cena da Ramiro",
+    category: "FOOD",
+    status: "PROPOSAL",
+    pricing_mode: "TOTAL_SHARED",
+    external_url: null,
+    image_url: null,
+    location_name: null,
+    latitude: null,
+    longitude: null,
+    is_multi_day: false,
+    start_datetime: null,
+    end_datetime: null,
+    created_by: USER.id,
+    created_by_name: USER.display_name,
+    created_at: "2026-12-13T10:00:00Z",
+    updated_at: "2026-12-13T10:00:00Z",
+    estimated_cost_original: "90.00",
+    original_currency: "EUR",
+    estimated_cost_base: "90.00",
+    share_per_person: "30.00",
+    participants_count: 3,
+    my_participation: true,
+    votes: { approve: 0, neutral: 0, oppose: 0 },
+    my_vote: null,
+    ...overrides,
+  };
+}
+
+/** Come vede la scheda un VIEWER: niente soldi, niente voti. */
+export function viewerItem(overrides: Partial<TripItem> = {}): TripItem {
+  return tripItem({
+    estimated_cost_original: null,
+    original_currency: null,
+    estimated_cost_base: null,
+    share_per_person: null,
+    participants_count: null,
+    my_participation: null,
+    votes: null,
+    my_vote: null,
+    ...overrides,
+  });
 }
