@@ -432,17 +432,20 @@ async def test_opting_out_changes_the_share(client: AsyncClient) -> None:
     assert nobody.json()[0]["share_per_person"] is None
 
 
-async def test_share_counts_only_confirmed_members(client: AsyncClient) -> None:
-    trip, marco, giulia, _luca = await _setup(client)
+async def test_share_counts_only_confirmed_travellers(client: AsyncClient) -> None:
+    trip, marco, giulia, luca = await _setup(client)
+    sara = await create_user(client, "Sara")
+    await join(client, sara, trip["invite"]["invite_code"])
     await client.patch(
         f"/api/v1/trips/{trip['id']}/members/me",
         json={"participation_status": "MAYBE"},
         headers=giulia.headers,
     )
+    await _set_role(client, trip, marco, luca, "VIEWER")  # segue il viaggio da casa
 
     item = await _propose(client, trip, marco, estimated_cost_original="100")
 
-    assert item["participants_count"] == 2
+    assert item["participants_count"] == 2  # Marco e Sara
     assert item["share_per_person"] == "50.00"
 
 

@@ -169,12 +169,14 @@ async def _build(
             )
         ):
             opted_out[item_id].add(user_id)
-        # In v0.1 le quote si dividono tra i membri confermati (gli "in forse" restano fuori)
+        # In v0.1 le quote si dividono tra i viaggiatori confermati: restano fuori gli
+        # "in forse" e i VIEWER (familiari o amici che seguono il viaggio da casa)
         confirmed_members = set(
             await db.scalars(
                 select(TripMember.user_id).where(
                     TripMember.trip_id == access.trip.id,
                     TripMember.participation_status == ParticipationStatus.CONFIRMED,
+                    TripMember.role != MemberRole.VIEWER,
                 )
             )
         )
