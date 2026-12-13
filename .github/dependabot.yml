@@ -14,6 +14,14 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+    ignore:
+      # typescript-eslint 8 supporta solo TypeScript < 6.1: da sbloccare quando
+      # typescript-eslint dichiarerà il supporto alle versioni successive
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
+      # I tipi di Node seguono la versione usata in CI e in produzione (24 LTS)
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
