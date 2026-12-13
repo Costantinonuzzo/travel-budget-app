@@ -1,1 +1,91 @@
-# travel-budget-app
+# Travel Budget App
+
+Workspace collaborativo *Budget-First* per viaggi di gruppo: proposte e voti, budget privati con semaforo di sostenibilità, divisione spese e semplificazione debiti (*Min-Cash-Flow*).
+
+La progettazione completa è in [`docs/`](docs/): PRD, regole di business, user flow, schema DB, API, system design e roadmap.
+
+## Struttura
+
+```text
+travel-budget-app/
+├── docs/                    # Prodotto (01-product) e architettura (02-architecture)
+├── backend/                 # FastAPI + SQLAlchemy 2 async + Alembic + PostgreSQL (gestito con uv)
+├── frontend/                # React 19 + Vite + TypeScript + Tailwind 4 + TanStack Query
+├── docker/postgres/init/    # Script eseguiti al primo avvio di Postgres (crea il DB di test)
+├── docker-compose.yml       # PostgreSQL 16 per lo sviluppo locale
+└── .github/                 # CI (lint, tipi, test, build) e Dependabot
+```
+
+## Prerequisiti
+
+- **Docker Desktop** (per PostgreSQL)
+- **uv** per Python: su Windows `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`. uv scarica da solo Python 3.12+ se serve.
+- **Node.js 22.12 o superiore** (consigliato 24 LTS)
+
+## Avvio in locale
+
+### 1. Database
+
+```bash
+docker compose up -d
+docker compose ps        # travel_budget_db deve risultare "healthy"
+```
+
+Al primo avvio viene creato anche il database `travel_budget_test` usato dai test.
+Se il volume esisteva già da prima (vecchia versione del progetto), crealo una volta a mano:
+
+```bash
+docker compose exec db createdb -U travel_app travel_budget_test
+```
+
+### 2. Backend
+
+```bash
+cd backend
+cp .env.example .env              # su Windows PowerShell: Copy-Item .env.example .env
+uv sync                           # crea .venv e installa le versioni esatte di uv.lock
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+- Documentazione API interattiva: <http://localhost:8000/docs> (disattivata in produzione)
+- Health check: <http://localhost:8000/health/live> e <http://localhost:8000/health/ready>
+
+### 3. Frontend
+
+```bash
+cd frontend
+cp .env.example .env
+npm ci                            # installa le versioni esatte di package-lock.json
+npm run dev
+```
+
+Apri <http://localhost:5173>: la pagina verifica il collegamento frontend → API → database.
+In sviluppo Vite inoltra `/api` e `/health` al backend, quindi browser e API condividono la stessa origine (cookie e CORS semplici).
+
+## Controlli di qualità
+
+Gli stessi comandi girano in CI a ogni push e pull request.
+
+| Dove | Comando | Cosa fa |
+| --- | --- | --- |
+| backend | `uv run ruff check .` | Lint (incluse regole di sicurezza Bandit) |
+| backend | `uv run ruff format .` | Formattazione |
+| backend | `uv run mypy` | Controllo tipi in modalità strict |
+| backend | `uv run pytest` | Test (richiede il DB `travel_budget_test` attivo) |
+| backend | `uv run alembic check` | Verifica che le migrazioni siano allineate ai modelli |
+| frontend | `npm run lint` | ESLint con regole type-aware |
+| frontend | `npm run typecheck` | TypeScript strict |
+| frontend | `npm test` | Vitest + Testing Library |
+| frontend | `npm run build` | Build di produzione |
+
+## Note su sicurezza e configurazione
+
+- Con `APP_ENV=production` il backend **si rifiuta di partire** se trova il segreto JWT di sviluppo, la password DB di sviluppo, `DEBUG=true`, `COOKIE_SECURE=false` o origini CORS non `https://`.
+- L'access token JWT resta solo in memoria nel browser; il refresh token vive solo in un cookie `HttpOnly` (vedi `docs/02-architecture/system_design_travel_budget_app.md` §3).
+- I log del backend sono JSON con `request_id` (header `X-Request-ID`). Non loggare mai password, token o budget personali.
+- I test usano esclusivamente un database il cui nome finisce con `_test` e lo azzerano a ogni esecuzione.
+
+## Stato
+
+Fase A (fondamenta) completata. Prossimo passo: Fase B, primo taglio verticale **autenticazione** (modelli `users` e `refresh_tokens`, prima migrazione, endpoint `register` / `login` / `refresh` / `logout`, pagine di login e registrazione). Vedi [`docs/01-product/roadmap_di_progetto_travel_budget_app.md`](docs/01-product/roadmap_di_progetto_travel_budget_app.md).

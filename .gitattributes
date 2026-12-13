@@ -1,0 +1,7 @@
+# Fine riga LF nel repository anche lavorando da Windows
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary

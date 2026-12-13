@@ -1,0 +1,31 @@
+# Solo per lo sviluppo locale. Non usare questo file in produzione.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: travel_budget_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-travel_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-travel_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-travel_budget}
+    ports:
+      # Esposto solo sul tuo computer, non sulla rete locale
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Crea anche il database travel_budget_test usato da pytest (solo al primo avvio)
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-travel_app} -d ${POSTGRES_DB:-travel_budget}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Da attivare in v1.0 (WebSocket Pub/Sub, cache tassi FX, rate limiting distribuito)
+  # redis:
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "127.0.0.1:6379:6379"
+
+volumes:
+  pgdata:
