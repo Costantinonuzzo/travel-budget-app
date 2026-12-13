@@ -1,4 +1,5 @@
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { budgetKeys } from "@/features/budget/api";
 import { isoToWallClock } from "@/utils/date";
 import { itemKeys, type TripItem } from "./api";
 import type { ItemFormInput } from "./schemas";
@@ -7,20 +8,22 @@ import type { ItemFormInput } from "./schemas";
 export function useItemsCache(tripId: string) {
   const queryClient = useQueryClient();
   const key = itemKeys.list(tripId);
+  // Ogni cambio di una scheda può spostare il pianificato e il semaforo
+  const refreshBudget = () => void queryClient.invalidateQueries({ queryKey: budgetKeys.all(tripId) });
   return {
-    upsert: (item: TripItem) =>
+    upsert: (item: TripItem) => {
       queryClient.setQueryData<TripItem[]>(key, (old) => {
         if (!old) return [item];
         return old.some((i) => i.id === item.id) ? old.map((i) => (i.id === item.id ? item : i)) : [...old, item];
-      }),
-    remove: (itemId: string) => queryClient.setQueryData<TripItem[]>(key, (old) => old?.filter((i) => i.id !== itemId)),
+      });
+      refreshBudget();
+    },
+    remove: (itemId: string) => {
+      queryClient.setQueryData<TripItem[]>(key, (old) => old?.filter((i) => i.id !== itemId));
+      refreshBudget();
+    },
     refresh: () => queryClient.invalidateQueries({ queryKey: key }),
   };
-}
-
-/** Dopo un cambio di date, partecipazione o ruolo le quote e gli stati delle schede cambiano. */
-export function invalidateItems(queryClient: QueryClient, tripId: string) {
-  return queryClient.invalidateQueries({ queryKey: itemKeys.list(tripId) });
 }
 
 export function formValuesFromItem(item: TripItem): ItemFormInput {

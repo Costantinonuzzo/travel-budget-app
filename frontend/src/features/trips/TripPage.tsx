@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { describeApiError } from "@/api/errors";
 import { Card, FormAlert } from "@/components/ui";
 import { itemKeys } from "@/features/board-itinerary/api";
+import { budgetKeys } from "@/features/budget/api";
 import { leaveTrip, type TripDetail, tripKeys } from "./api";
 import { ConfirmAction } from "./ConfirmAction";
 import { InviteCard } from "./InviteCard";
@@ -23,6 +24,7 @@ function LeaveTripCard({ trip }: { trip: TripDetail }) {
       await leaveTrip(trip.id);
       queryClient.removeQueries({ queryKey: tripKeys.detail(trip.id) });
       queryClient.removeQueries({ queryKey: itemKeys.list(trip.id) });
+      queryClient.removeQueries({ queryKey: budgetKeys.all(trip.id) });
       await queryClient.invalidateQueries({ queryKey: tripKeys.all });
       await navigate("/trips", { replace: true });
     } catch (err) {
@@ -66,7 +68,7 @@ export function TripPage() {
 
       <Card title="Prossimamente">
         <p className="text-sm text-slate-600">
-          Budget di gruppo con semaforo, spese e saldi arriveranno nei prossimi rilasci.
+          Spese reali, saldi e pareggio dei conti arriveranno nei prossimi rilasci.
         </p>
       </Card>
 

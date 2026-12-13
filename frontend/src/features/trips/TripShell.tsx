@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { describeApiError, isApiError } from "@/api/errors";
 import { Badge, FormAlert, InlineSpinner } from "@/components/ui";
+import { BudgetHeader } from "@/features/budget/BudgetHeader";
 import { formatDateRange } from "@/utils/date";
 import { tripQuery } from "./api";
 import { ROLE_LABELS } from "./labels";
@@ -59,6 +60,7 @@ export function TripShell() {
           ].join(" · ")}
         </p>
       </div>
+      {trip.my_role !== "VIEWER" ? <BudgetHeader trip={trip} /> : null}
       <nav aria-label="Sezioni del viaggio" className="flex gap-6 border-b border-slate-200">
         <NavLink to={base} end className={tabClass}>
           Panoramica

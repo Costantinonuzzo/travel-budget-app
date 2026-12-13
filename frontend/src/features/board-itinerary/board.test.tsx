@@ -1,13 +1,26 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import { bodyOf, TRIP_ID, tripDetail, tripItem } from "@/test/fixtures";
+import { bodyOf, budgetSummary, TRIP_ID, tripDetail, tripItem } from "@/test/fixtures";
 import { apiError, jsonResponse, mockApi, tokenResponse } from "@/test/mockApi";
 import { renderApp, resetAuthStore } from "@/test/renderApp";
 
 const session = { "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()) };
 const TRIP_URL = `/api/v1/trips/${TRIP_ID}`;
 const ITEMS_URL = `${TRIP_URL}/items`;
+const SIMULATE = `POST ${TRIP_URL}/budget/simulate`;
+const simulation = (status: "GREEN" | "RED") =>
+  jsonResponse(200, {
+    item_id: "i-1",
+    my_share: "30.00",
+    current: budgetSummary(),
+    simulated: budgetSummary({
+      group_semaphore: {
+        status,
+        message: status === "RED" ? "Fuori budget per almeno un partecipante" : "In budget per tutti",
+      },
+    }),
+  });
 
 describe("Lavagna proposte", () => {
   beforeEach(() => {
@@ -136,6 +149,7 @@ describe("Lavagna proposte", () => {
       ...session,
       [`GET ${TRIP_URL}`]: () => jsonResponse(200, tripDetail()),
       [`GET ${ITEMS_URL}`]: () => jsonResponse(200, [tripItem()]),
+      [SIMULATE]: () => simulation("GREEN"),
       [`POST ${ITEMS_URL}/i-1/confirm`]: () => jsonResponse(200, tripItem({ status: "CONFIRMED" })),
     });
     renderApp(`/trips/${TRIP_ID}/board`);
@@ -153,6 +167,7 @@ describe("Lavagna proposte", () => {
       ...session,
       [`GET ${TRIP_URL}`]: () => jsonResponse(200, tripDetail()),
       [`GET ${ITEMS_URL}`]: () => jsonResponse(200, [tripItem()]),
+      [SIMULATE]: () => simulation("GREEN"),
       [`POST ${ITEMS_URL}/i-1/confirm`]: () => apiError(409, "ITEM_OUTSIDE_TRIP_DATES"),
     });
     renderApp(`/trips/${TRIP_ID}/board`);
@@ -240,5 +255,44 @@ describe("Lavagna proposte", () => {
     await waitFor(() =>
       expect(within(nav).getByRole("link", { name: "Itinerario" })).toHaveAttribute("aria-current", "page"),
     );
+  });
+
+  it("simula l'impatto di una proposta sul budget", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...session,
+      [`GET ${TRIP_URL}`]: () => jsonResponse(200, tripDetail({ my_role: "EDITOR" })),
+      [`GET ${ITEMS_URL}`]: () => jsonResponse(200, [tripItem()]),
+      [SIMULATE]: () => simulation("GREEN"),
+    });
+    renderApp(`/trips/${TRIP_ID}/board`);
+
+    await user.click(await screen.findByRole("button", { name: "Simula impatto" }));
+
+    const preview = await screen.findByText("Se la confermiamo");
+    const box = preview.closest("div") as HTMLElement;
+    expect(within(box).getByText(/Per te \+30,00\s€ · ti resterebbero 600,00\s€/)).toBeInTheDocument();
+    expect(within(box).getByText("In budget per tutti")).toBeInTheDocument();
+  });
+
+  it("chiede un ok esplicito prima di confermare una proposta che porta al rosso", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      ...session,
+      [`GET ${TRIP_URL}`]: () => jsonResponse(200, tripDetail()),
+      [`GET ${ITEMS_URL}`]: () => jsonResponse(200, [tripItem()]),
+      [SIMULATE]: () => simulation("RED"),
+      [`POST ${ITEMS_URL}/i-1/confirm`]: () => jsonResponse(200, tripItem({ status: "CONFIRMED" })),
+    });
+    renderApp(`/trips/${TRIP_ID}/board`);
+
+    await user.click(await screen.findByRole("button", { name: "Conferma nell'itinerario" }));
+
+    expect(await screen.findByText(/il gruppo va fuori budget per almeno un partecipante/)).toBeInTheDocument();
+    expect(calls).not.toContain(`POST ${ITEMS_URL}/i-1/confirm`);
+    await user.click(screen.getByRole("button", { name: "Conferma comunque" }));
+
+    expect(await screen.findByText('"Cena da Ramiro" è stata aggiunta all\'itinerario.')).toBeInTheDocument();
+    expect(calls).toContain(`POST ${ITEMS_URL}/i-1/confirm`);
   });
 });

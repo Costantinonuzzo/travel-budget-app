@@ -1,4 +1,5 @@
 import type { TripItem } from "@/features/board-itinerary/api";
+import type { BudgetSummary, GroupSemaphore, PersonalBudget } from "@/features/budget/api";
 import type { InvitePreview, Member, TripDetail, TripSummary } from "@/features/trips/api";
 import { USER } from "./mockApi";
 
@@ -118,4 +119,46 @@ export function viewerItem(overrides: Partial<TripItem> = {}): TripItem {
     my_vote: null,
     ...overrides,
   });
+}
+
+const NO_AMOUNTS = { spent: "0.00", planned: "0.00" };
+
+export function budgetSummary(
+  overrides: { personal?: Partial<PersonalBudget>; group_semaphore?: Partial<GroupSemaphore> } & Partial<
+    Omit<BudgetSummary, "personal" | "group_semaphore">
+  > = {},
+): BudgetSummary {
+  const { personal, group_semaphore, ...rest } = overrides;
+  return {
+    base_currency: "EUR",
+    scope: "CONFIRMED",
+    active_participants_count: 2,
+    confirmed_count: 2,
+    maybe_count: 0,
+    ...rest,
+    personal: {
+      budget_limit: "900.00",
+      spent: "0.00",
+      planned: "300.00",
+      remaining: "600.00",
+      utilization_pct: 33.33,
+      by_category: {
+        TRANSPORT: NO_AMOUNTS,
+        ACCOMMODATION: { spent: "0.00", planned: "300.00" },
+        ACTIVITY: NO_AMOUNTS,
+        FOOD: NO_AMOUNTS,
+        OTHER: NO_AMOUNTS,
+      },
+      ...personal,
+    },
+    group_semaphore: {
+      status: "GREEN",
+      message: "In budget per tutti",
+      members_in_scope: 2,
+      members_with_budget: 2,
+      common_threshold_visible: false,
+      common_threshold: null,
+      ...group_semaphore,
+    },
+  };
 }

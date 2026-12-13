@@ -1,9 +1,8 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AppLayout } from "@/components/AppLayout";
+import { InlineSpinner } from "@/components/ui";
 import { restoreSession } from "@/features/auth/api";
-import { BoardPage } from "@/features/board-itinerary/BoardPage";
-import { ItineraryPage } from "@/features/board-itinerary/ItineraryPage";
 import { GuestOnly, RequireAuth } from "@/features/auth/guards";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RegisterPage } from "@/features/auth/RegisterPage";
@@ -12,6 +11,13 @@ import { InvitePage } from "@/features/trips/InvitePage";
 import { TripPage } from "@/features/trips/TripPage";
 import { TripShell } from "@/features/trips/TripShell";
 import { TripsPage } from "@/features/trips/TripsPage";
+
+// Lavagna e itinerario si scaricano solo quando servono: il primo caricamento resta leggero
+const BoardPage = lazy(() => import("@/features/board-itinerary/BoardPage").then((m) => ({ default: m.BoardPage })));
+const ItineraryPage = lazy(() =>
+  import("@/features/board-itinerary/ItineraryPage").then((m) => ({ default: m.ItineraryPage })),
+);
+const pageFallback = <InlineSpinner />;
 
 export default function App() {
   useEffect(() => {
@@ -33,8 +39,22 @@ export default function App() {
           <Route path="/trips/new" element={<CreateTripPage />} />
           <Route path="/trips/:tripId" element={<TripShell />}>
             <Route index element={<TripPage />} />
-            <Route path="board" element={<BoardPage />} />
-            <Route path="itinerary" element={<ItineraryPage />} />
+            <Route
+              path="board"
+              element={
+                <Suspense fallback={pageFallback}>
+                  <BoardPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="itinerary"
+              element={
+                <Suspense fallback={pageFallback}>
+                  <ItineraryPage />
+                </Suspense>
+              }
+            />
           </Route>
         </Route>
       </Route>
