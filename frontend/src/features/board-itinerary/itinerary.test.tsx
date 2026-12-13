@@ -135,4 +135,30 @@ describe("Itinerario", () => {
     expect(screen.queryByText(/€/)).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Partecipo" })).not.toBeInTheDocument();
   });
+
+  it("mostra lo stato dei pagamenti e porta al form della spesa", async () => {
+    mockApi({
+      ...session,
+      [`GET ${TRIP_URL}`]: () => jsonResponse(200, tripDetail()),
+      [`GET ${ITEMS_URL}`]: () =>
+        jsonResponse(200, [
+          { ...HOTEL, paid_amount_base: "200.00", payment_status: "DEPOSIT" },
+          { ...DINNER, paid_amount_base: "95.00", payment_status: "PAID" },
+          TRAM,
+        ]),
+    });
+    renderApp(`/trips/${TRIP_ID}/itinerary`);
+
+    const dinner = (await screen.findAllByRole("heading", { name: "Cena da Ramiro" }))[0]!.closest("li") as HTMLElement;
+    expect(within(dinner).getByText(/Pagata · 95,00\s€/)).toBeInTheDocument();
+    expect(within(dinner).queryByRole("link", { name: /Registra/ })).not.toBeInTheDocument();
+    const tram = screen.getByRole("heading", { name: "Tram 28" }).closest("li") as HTMLElement;
+    expect(within(tram).getByRole("link", { name: "Registra pagamento" })).toHaveAttribute(
+      "href",
+      `/trips/${TRIP_ID}/expenses?item=tram`,
+    );
+    const hotel = screen.getAllByRole("heading", { name: "Hotel Avenida" }).at(-1)!.closest("li") as HTMLElement;
+    expect(within(hotel).getByText(/Acconto versato · 200,00\s€/)).toBeInTheDocument();
+    expect(within(hotel).getByRole("link", { name: "Registra il saldo" })).toBeInTheDocument();
+  });
 });

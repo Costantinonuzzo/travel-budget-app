@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B). v1.3: proposte, voti, conferma e partecipazione allineati all'implementazione (§2.4), con la convenzione sugli orari delle tappe
+**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B). v1.3: proposte, voti, conferma e partecipazione allineati all'implementazione (§2.4), con la convenzione sugli orari delle tappe. v1.4: budget personale e semaforo allineati all'implementazione (§2.3). v1.5: spese reali, divisioni, acconti collegati alle tappe e idempotenza allineati all'implementazione (§2.5), con le regole su uscita ed eliminazione del viaggio
 
 **Riferimenti:** `database-schema.md`, `business-rules.md`, `roadmap.md`
 
@@ -84,14 +84,14 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 | `POST` | `/trips` | `AUTH` | Crea un nuovo viaggio (il creatore diventa `ADMIN` + `CONFIRMED`). Body: `title` (obbligatorio, max 150), `destination`, `start_date`, `end_date`, `base_currency` (default: valuta preferita dell'utente), `budget_visibility` (default `PRIVATE`) e `personal_budget_limit` facoltativo dell'organizzatore. Risponde `201` con lo stesso corpo di `GET /trips/{trip_id}`. |
 | `GET` | `/trips/{trip_id}` | `VIEWER+` | Dettagli generali del viaggio (date, valuta, conteggio membri) con `my_role`, `my_participation_status` e `my_personal_budget_limit`. Per l'`ADMIN` include anche `invite: { invite_code, invite_expires_at }`, per gli altri `invite` è `null`. |
 | `PATCH` | `/trips/{trip_id}` | `ADMIN` | Modifica titolo, destinazione, date o `budget_visibility` (aggiornamento parziale: `null` svuota destinazione e date). La valuta base non è modificabile. Se le date si accorciano, sposta automaticamente le tappe fuori range in `NEEDS_RESCHEDULE` (dal taglio Proposte). |
-| `DELETE` | `/trips/{trip_id}` | `ADMIN` | Elimina il viaggio con membri e storico (`204`). Dal taglio Spese, un viaggio con spese o rimborsi registrati viene archiviato invece che eliminato. |
+| `DELETE` | `/trips/{trip_id}` | `ADMIN` | Elimina il viaggio con membri, schede e storico (`204`). Se ci sono spese attive risponde `409 TRIP_HAS_EXPENSES`: i conti del gruppo non spariscono per mano di uno solo (si eliminano prima le spese). L'archiviazione arriverà con lo stato del viaggio. |
 | `POST` | `/trips/{trip_id}/invite/regenerate` | `ADMIN` | Genera un nuovo `invite_code` (il precedente smette subito di funzionare) con nuova scadenza. Body opzionale: `{ "expires_in_days": 14 }` (da 1 a 30, default 14). |
 | `GET` | `/invites/{invite_code}` | `PUBLIC` | Anteprima pubblica in sola lettura del viaggio prima di registrarsi: titolo, destinazione, date, valuta, `organizer_name` e `member_count`. Se la richiesta porta un Bearer valido di un membro, `member_trip_id` contiene l'id del viaggio (il client lo apre direttamente), altrimenti è `null`. Codice inesistente: `404`; codice scaduto: `410 INVITE_EXPIRED`. Massimo 60 richieste ogni 5 minuti per IP, insieme a `join`. |
 | `POST` | `/invites/{invite_code}/join` | `AUTH` | Aggiunge l'utente al viaggio come `EDITOR` (impostando subito stato `CONFIRMED`/`MAYBE` e budget opzionale; body facoltativo, default `CONFIRMED`) e risponde `201`. Stessi errori dell'anteprima; se l'utente è già membro risponde `200` senza modifiche. Chi era uscito (`LEFT`) rientra come `EDITOR`. |
 | `GET` | `/trips/{trip_id}/members` | `PARTICIPANT` | Lista membri e stati. **Privacy:** `personal_budget_limit` è sempre `null` per gli altri utenti se `budget_visibility = 'PRIVATE'`. |
 | `PATCH` | `/trips/{trip_id}/members/me` | `PARTICIPANT` | Aggiorna il proprio `participation_status` (`CONFIRMED`/`MAYBE`) o il proprio `personal_budget_limit`. |
 | `PATCH` | `/trips/{trip_id}/members/{user_id}` | `ADMIN` | Cambia il ruolo (`ADMIN`, `EDITOR`, `VIEWER`) di un membro. Il viaggio deve conservare almeno un `ADMIN` attivo: togliere il ruolo all'ultimo risponde `409 LAST_ADMIN`. |
-| `POST` | `/trips/{trip_id}/members/me/leave` | `VIEWER+` | Uscita dal viaggio: passa a `LEFT` se saldo = `0.00` e nessuna spesa collegata, altrimenti passa a `WITHDRAWN_OPEN_BALANCE` (restituendo il saldo residuo in `open_balance`). L'ultimo `ADMIN` non può uscire (`409 LAST_ADMIN`): deve prima nominare un altro admin, oppure eliminare il viaggio se è rimasto solo. Anche un `VIEWER` può uscire. |
+| `POST` | `/trips/{trip_id}/members/me/leave` | `VIEWER+` | Uscita dal viaggio: passa a `LEFT` se non compare in nessuna spesa attiva (né come pagante né nelle quote), altrimenti passa a `WITHDRAWN_OPEN_BALANCE` e `open_balance` riporta il saldo pagato meno dovuto (positivo se il gruppo gli deve, negativo se deve lui). Chi è ritirato vede ancora spese e storico ma non scrive (`409 MEMBER_NOT_ACTIVE`) e non entra più nelle nuove divisioni. L'ultimo `ADMIN` non può uscire (`409 LAST_ADMIN`): deve prima nominare un altro admin, oppure eliminare il viaggio se è rimasto solo. Anche un `VIEWER` può uscire. |
 
 **Esempio — `POST /api/v1/invites/{invite_code}/join` (Request):**
 ```json
@@ -105,10 +105,19 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/trips/{trip_id}/budget/summary` | `PARTICIPANT` | Restituisce la barra tripartita personale ($S$, $P$, $R$), breakdown per categoria e il **Semaforo di Gruppo** calcolato lato server senza esporre i budget altrui. |
-| `POST` | `/trips/{trip_id}/budget/simulate` | `PARTICIPANT` | Simula l'impatto sul proprio budget e sul semaforo di gruppo aggiungendo un ipotetico `item_id` (usato in anteprima prima di votare o confermare). |
+| `GET` | `/trips/{trip_id}/budget/summary` | `PARTICIPANT` | Restituisce la barra tripartita personale ($S$, $P$, $R$), il dettaglio per categoria e il **Semaforo di Gruppo** calcolato lato server senza esporre i budget altrui. |
+| `POST` | `/trips/{trip_id}/budget/simulate` | `PARTICIPANT` | Body `{ "item_id": "..." }`. Simula la conferma di una scheda del viaggio (di solito una proposta) e restituisce `my_share`, il riepilogo attuale (`current`) e quello simulato (`simulated`). Non scrive nulla. Scheda inesistente o di un altro viaggio: `404`. |
 
-*Query param opzionale su entrambi:* `?scope=CONFIRMED` (default) oppure `?scope=ALL` (include i membri `MAYBE` nel divisore dei costi condivisi).
+*Query param opzionale su entrambi:* `?scope=CONFIRMED` (default) oppure `?scope=ALL` (include i membri `MAYBE` nel divisore dei costi condivisi). Un valore diverso risponde `422`.
+
+**Regole di calcolo (`v0.1`):**
+* **Viaggiatori:** i membri `CONFIRMED` (e `MAYBE` con `scope=ALL`) con ruolo `EDITOR` o `ADMIN`. I `VIEWER` non dividono costi e non entrano nel semaforo.
+* **Pianificato ($P$):** somma delle proprie quote sulle schede `CONFIRMED` e `NEEDS_RESCHEDULE` a cui si partecipa. Le proposte in lavagna non contano: servono solo a `simulate`. Quota: costo diviso tra i viaggiatori che partecipano alla scheda (`TOTAL_SHARED`, arrotondata al centesimo) oppure prezzo fisso (`FIXED_PER_PERSON`). Il divisore include sempre chi guarda: un membro `MAYBE` con `scope=CONFIRMED` vede quanto spenderebbe venendo.
+* **Speso ($S$):** somma delle proprie quote (`amount_owed_base`) sulle spese attive, divise per la categoria della spesa. Conta la quota, non quanto si è anticipato: chi paga 200 per due ha speso 100.
+* **Tappe pagate (anti doppio conteggio):** una tappa con almeno una spesa collegata con `is_deposit = false` esce da $P$, perché il costo reale è già in $S$. Con soli acconti resta in $P$ la differenza ancora da pagare: totale stimato (il costo con `TOTAL_SHARED`, il prezzo per i partecipanti con `FIXED_PER_PERSON`) meno gli acconti, mai sotto zero, diviso tra i partecipanti. Vale anche per `simulate`.
+* **Residuo ($R$):** `budget_limit - (S + P)`, può essere negativo; `null` (con `utilization_pct`) se non si è indicato un budget. Con budget `0` la percentuale è `null`.
+* **Semaforo:** per ogni viaggiatore del perimetro che ha indicato un budget si calcola $(S + P) / \text{budget}$; vince il caso peggiore. `GREEN` fino all'80% compreso, `YELLOW` oltre l'80% e fino al 100%, `RED` oltre il 100%. Se nessuno ha indicato un budget lo stato è `NO_DATA`. `members_in_scope` e `members_with_budget` permettono di mostrare *"Calcolato su X di Y partecipanti"*.
+* **Soglia comune:** `common_threshold` (il budget più basso tra i `CONFIRMED`) compare solo se il viaggio ha `budget_visibility = PUBLIC`; con budget privati rivelerebbe la cifra di qualcuno.
 
 **Esempio — `GET /api/v1/trips/{trip_id}/budget/summary?scope=CONFIRMED` (Response `200`):**
 ```json
@@ -116,6 +125,8 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "base_currency": "EUR",
   "scope": "CONFIRMED",
   "active_participants_count": 4,
+  "confirmed_count": 4,
+  "maybe_count": 1,
   "personal": {
     "budget_limit": "850.00",
     "spent": "210.00",
@@ -133,7 +144,10 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "group_semaphore": {
     "status": "YELLOW",
     "message": "Vicino al limite per almeno un partecipante",
-    "common_threshold_visible": false
+    "members_in_scope": 4,
+    "members_with_budget": 3,
+    "common_threshold_visible": false,
+    "common_threshold": null
   }
 }
 ```
@@ -149,6 +163,8 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 | `PUT` | `/trips/{trip_id}/items/{item_id}/vote` | `PARTICIPANT` | Inserisce o cambia il proprio voto (`APPROVE`, `NEUTRAL`, `OPPOSE`). Solo sulle proposte: altrimenti `409 ITEM_NOT_VOTABLE`. Risponde con la scheda aggiornata. |
 | `POST` | `/trips/{trip_id}/items/{item_id}/confirm` | `ADMIN` | Porta la scheda (`PROPOSAL` o `NEEDS_RESCHEDULE`) a `CONFIRMED` e scrive la voce in `audit_logs`. Idempotente se è già confermata. Se l'orario cade fuori dalle date del viaggio risponde `409 ITEM_OUTSIDE_TRIP_DATES`. Risponde con la scheda aggiornata. |
 | `PUT` | `/trips/{trip_id}/items/{item_id}/participation` | `PARTICIPANT` | Imposta `is_participating: true/false` sulla singola scheda (di default si partecipa) e risponde con la scheda, con quota e partecipanti ricalcolati. |
+
+**Pagamenti collegati:** `paid_amount_base` è la somma delle spese attive collegate alla scheda e `payment_status` vale `UNPAID`, `DEPOSIT` (solo acconti) o `PAID` (c'è un pagamento completo). Entrambi sono `null` per i `VIEWER`.
 
 **Quota stimata a testa (`share_per_person`):** con `TOTAL_SHARED` è il costo diviso tra i partecipanti alla scheda, arrotondato al centesimo (metà per eccesso); con `FIXED_PER_PERSON` è il prezzo stesso. In `v0.1` i partecipanti (`participants_count`) sono i membri `CONFIRMED` con ruolo `EDITOR` o `ADMIN` che non hanno tolto la partecipazione: restano fuori gli "in forse" e i `VIEWER`, che seguono il viaggio da casa. Se nessuno partecipa la quota è `null`.
 
@@ -198,21 +214,23 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "participants_count": 3,
   "my_participation": true,
   "votes": { "approve": 2, "neutral": 1, "oppose": 0 },
-  "my_vote": "APPROVE"
+  "my_vote": "APPROVE",
+  "paid_amount_base": "200.00",
+  "payment_status": "DEPOSIT"
 }
 ```
 
-*Quando arriverà il semaforo di gruppo (§2.3), il client dopo una conferma rileggerà `GET /budget`: la risposta di `confirm` resta la scheda.*
+*Dopo una conferma il client rilegge `GET /budget/summary`: la risposta di `confirm` resta la scheda. Prima di confermare, il client chiama `simulate` e, se il semaforo simulato è `RED`, chiede un ok esplicito (regole di business §3).*
 
 ### 2.5 Spese Reali e Split Contabile
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/trips/{trip_id}/expenses` | `PARTICIPANT` | Elenco delle spese attive (`deleted_at IS NULL`), filtrabili per categoria, pagante o `linked_item_id`. |
-| `POST` | `/trips/{trip_id}/expenses` | `PARTICIPANT` | Registra una spesa reale in transazione atomica (supporta `Idempotency-Key`). Esegue quadratura e *Penny Allocation* lato server per split `EQUAL`, `SELECTIVE` e `PERCENTAGE`. |
-| `GET` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | Dettaglio completo con `payers` e `splits`. |
-| `PATCH` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | Modifica la spesa ricalcolando integralmente `payers` e `splits` in transazione. |
-| `DELETE` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | Esegue *soft delete* (`deleted_at = now()`) e riallinea i saldi e il residuo $P$ se era collegata a un item. |
+| `GET` | `/trips/{trip_id}/expenses` | `PARTICIPANT` | Spese attive (`deleted_at IS NULL`) dalla più recente (`expense_date`, poi creazione). Filtri facoltativi: `?category=`, `?payer_id=`, `?linked_item_id=`. Ogni spesa include paganti, quote e `my_share`. |
+| `POST` | `/trips/{trip_id}/expenses` | `PARTICIPANT` | Registra una spesa in un'unica transazione (supporta `Idempotency-Key`). Risponde `201` con la spesa; una ripetizione con la stessa chiave e gli stessi dati restituisce la risposta originale con l'header `Idempotent-Replayed: true`. |
+| `GET` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | Dettaglio con `payers` e `splits`. Spesa eliminata o di un altro viaggio: `404`. |
+| `PATCH` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | Aggiornamento parziale; paganti e quote si ricalcolano per intero quando cambiano importo, paganti o dati di divisione. Solo chi l'ha inserita, chi l'ha pagata o un `ADMIN` (`403 FORBIDDEN_ROLE`). |
+| `DELETE` | `/trips/{trip_id}/expenses/{expense_id}` | `PARTICIPANT` | *Soft delete* (`deleted_at = now()`), stessi permessi della modifica. Budget e stato di pagamento della tappa collegata si riallineano subito. Risponde `204`. |
 
 **Esempio — `POST /api/v1/trips/{trip_id}/expenses` (Acconto pagato su due carte, divisione selettiva tra 3 persone):**
 ```json
@@ -220,7 +238,8 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "description": "Acconto Appartamento Alfama",
   "category": "ACCOMMODATION",
   "linked_item_id": "3d1e9a20-...",
-  "expense_date": "2026-07-01T18:20:00Z",
+  "is_deposit": true,
+  "expense_date": "2026-07-01T12:00:00Z",
   "amount_original": "200.00",
   "currency_original": "EUR",
   "split_mode": "SELECTIVE",
@@ -232,11 +251,53 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 }
 ```
 
-**Regole sul payload degli split:**
-* `EQUAL`: `participants` può essere omesso (il backend usa tutti i membri `CONFIRMED`).
-* `SELECTIVE`: si invia l'array `participants` (il backend divide equamente e applica il *Penny Allocation* deterministico tramite `penny_allocation_count`).
-* `PERCENTAGE`: si invia `splits: [{ "user_id": "...", "share_value": "40.00" }, ...]` (somma obbligatoria = `100.00`).
-* `EXACT`: si invia `splits: [{ "user_id": "...", "amount_owed_base": "32.50" }, ...]` (somma obbligatoria = `amount_base`).
+**Spesa restituita:**
+```json
+{
+  "id": "9b2f...",
+  "description": "Acconto Appartamento Alfama",
+  "category": "ACCOMMODATION",
+  "expense_date": "2026-07-01T12:00:00Z",
+  "amount_original": "200.00",
+  "currency_original": "EUR",
+  "exchange_rate_frozen": "1.000000",
+  "amount_base": "200.00",
+  "is_bank_override": false,
+  "split_mode": "SELECTIVE",
+  "linked_item_id": "3d1e9a20-...",
+  "linked_item_title": "Appartamento Alfama vista fiume",
+  "is_deposit": true,
+  "payers": [
+    { "user_id": "u-giulia", "display_name": "Giulia", "amount_paid_base": "100.00" },
+    { "user_id": "u-marco", "display_name": "Marco", "amount_paid_base": "100.00" }
+  ],
+  "splits": [
+    { "user_id": "u-giulia", "display_name": "Giulia", "amount_owed_base": "66.67", "share_value": null },
+    { "user_id": "u-luca", "display_name": "Luca", "amount_owed_base": "66.66", "share_value": null },
+    { "user_id": "u-marco", "display_name": "Marco", "amount_owed_base": "66.67", "share_value": null }
+  ],
+  "my_share": "66.67",
+  "created_by": "u-marco",
+  "created_by_name": "Marco",
+  "created_at": "2026-12-13T10:00:00Z",
+  "updated_at": "2026-12-13T10:00:00Z"
+}
+```
+
+**Regole sul payload:**
+* **Valuta (`v0.1`):** `currency_original`, se presente, deve coincidere con la valuta del viaggio (`422` sul campo); `exchange_rate_frozen = "1.000000"` e `amount_base = amount_original`. Il contratto è già pronto per il multi-valuta della `v1.0`.
+* **Data:** `expense_date` con fuso esplicito. Il client invia il giorno scelto alle `12:00:00Z`, così la data resta la stessa in ogni fuso.
+* **Paganti:** se `payers` manca ha pagato tutto chi registra la spesa. La somma deve coincidere con il totale, altrimenti `409 PAYERS_SUM_MISMATCH` con `details.expected` e `details.actual`.
+* **Chi può comparire:** paganti e quote accettano solo viaggiatori attivi (`CONFIRMED` o `MAYBE`, ruolo `EDITOR` o `ADMIN`); altrimenti `422` sul campo. In modifica restano ammessi anche quelli già presenti nella spesa, se nel frattempo si sono ritirati.
+* **`EQUAL`:** non si inviano `participants` né `splits`: il backend divide tra tutti i viaggiatori `CONFIRMED`. In modifica, se la spesa era già `EQUAL`, resta tra le stesse persone di quando è stata registrata.
+* **`SELECTIVE`:** si invia solo `participants` (almeno uno), divisione in parti uguali.
+* **`PERCENTAGE`:** si invia `splits: [{ "user_id": "...", "share_value": "40.00" }]`, ogni valore maggiore di 0 e al massimo 100 con due decimali; la somma deve essere `100.00`, altrimenti `409 SPLIT_SUM_MISMATCH`.
+* **`EXACT`:** si invia `splits: [{ "user_id": "...", "amount_owed_base": "32.50" }]`, importi maggiori di 0; la somma deve coincidere con il totale, altrimenti `409 SPLIT_SUM_MISMATCH`.
+* Inviare dati che non appartengono alla modalità scelta, o la stessa persona due volte, risponde `422`.
+* **Centesimo residuo (*Penny Allocation*):** calcolo in centesimi interi, quote troncate al centesimo; i centesimi avanzati vanno, uno a testa, a chi finora ne ha ricevuti meno nel viaggio (`trip_members.penny_allocation_count`), a parità a chi è entrato prima. Vale per `EQUAL`, `SELECTIVE` e `PERCENTAGE`. Un ricalcolo con gli stessi dati non sposta i centesimi.
+* **Tappa collegata:** `linked_item_id` deve essere una scheda dello stesso viaggio (`422` sul campo). `is_deposit: true` indica un acconto (il resto stimato resta pianificato); `false` un pagamento completo (la tappa esce dal pianificato, vedi §2.3). Senza tappa `is_deposit` è sempre `false`. Se la tappa viene eliminata la spesa resta, scollegata.
+* **Chi si è ritirato** (`WITHDRAWN_OPEN_BALANCE`) legge le spese ma non può crearle, modificarle o eliminarle (`409 MEMBER_NOT_ACTIVE`).
+* **Storico:** creazione, modifica (solo i campi cambiati) ed eliminazione scrivono una voce `EXPENSE` in `audit_logs` con descrizione, importo, categoria, data, modalità, tappa, paganti e quote.
 
 ### 2.6 Bilancio, Min-Cash-Flow e Rimborsi (`settlements`)
 
@@ -292,11 +353,12 @@ Tutte le risposte di errore seguono uno schema coerente gestito da un *exception
 | `401` | `INVALID_CREDENTIALS` | Email o password errate (messaggio identico nei due casi). |
 | `401` | `REFRESH_TOKEN_INVALID` | Cookie `refresh_token` assente, scaduto, revocato o riutilizzato. |
 | `403` | `CSRF_ORIGIN_REJECTED` | Richiesta a un endpoint `COOKIE` con `Origin` non consentito. |
-| `403` | `FORBIDDEN_ROLE` | Un `VIEWER` tenta di leggere spese o un `EDITOR` chiama un endpoint riservato ad `ADMIN`. |
+| `403` | `FORBIDDEN_ROLE` | Un `VIEWER` tenta di leggere spese, un `EDITOR` chiama un endpoint riservato ad `ADMIN` o modifica una spesa che non ha inserito né pagato. |
 | `404` | `RESOURCE_NOT_FOUND` | Viaggio, item o codice invito inesistente (usato anche se l'utente non è membro del viaggio per non esporne l'esistenza). |
 | `409` | `EMAIL_ALREADY_REGISTERED` | Registrazione con un'email già presente (confronto senza maiuscole). |
 | `409` | `LAST_ADMIN` | Cambio di ruolo o uscita che lascerebbe il viaggio senza `ADMIN` attivi. |
-| `409` | `MEMBER_NOT_ACTIVE` | Un membro `WITHDRAWN_OPEN_BALANCE` prova a cambiare stato o budget. |
+| `409` | `MEMBER_NOT_ACTIVE` | Un membro `WITHDRAWN_OPEN_BALANCE` prova a cambiare stato o budget, o a creare, modificare o eliminare una spesa. |
+| `409` | `TRIP_HAS_EXPENSES` | Eliminazione di un viaggio che ha spese attive. |
 | `409` | `ITEM_NOT_VOTABLE` | Voto su una scheda che non è più in `PROPOSAL`. |
 | `409` | `ITEM_OUTSIDE_TRIP_DATES` | Conferma di una scheda il cui orario cade fuori dalle date del viaggio. |
 | `409` | `IDEMPOTENCY_KEY_REUSED` | Stessa `Idempotency-Key` inviata con un payload diverso. |

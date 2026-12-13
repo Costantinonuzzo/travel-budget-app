@@ -4,6 +4,8 @@ import { useNavigate } from "react-router";
 import { describeApiError } from "@/api/errors";
 import { Card, FormAlert } from "@/components/ui";
 import { itemKeys } from "@/features/board-itinerary/api";
+import { budgetKeys } from "@/features/budget/api";
+import { expenseKeys } from "@/features/expenses/api";
 import { leaveTrip, type TripDetail, tripKeys } from "./api";
 import { ConfirmAction } from "./ConfirmAction";
 import { InviteCard } from "./InviteCard";
@@ -23,6 +25,8 @@ function LeaveTripCard({ trip }: { trip: TripDetail }) {
       await leaveTrip(trip.id);
       queryClient.removeQueries({ queryKey: tripKeys.detail(trip.id) });
       queryClient.removeQueries({ queryKey: itemKeys.list(trip.id) });
+      queryClient.removeQueries({ queryKey: budgetKeys.all(trip.id) });
+      queryClient.removeQueries({ queryKey: expenseKeys.list(trip.id) });
       await queryClient.invalidateQueries({ queryKey: tripKeys.all });
       await navigate("/trips", { replace: true });
     } catch (err) {
@@ -36,7 +40,7 @@ function LeaveTripCard({ trip }: { trip: TripDetail }) {
       <ConfirmAction
         label="Esci dal viaggio"
         confirmLabel="Sì, esci"
-        description="Non vedrai più il viaggio. Per rientrare ti servirà di nuovo il link di invito."
+        description="Se non compari in nessuna spesa non vedrai più il viaggio. Se invece hai pagato o devi qualcosa resterai nei conti, in sola consultazione, finché il saldo non sarà pareggiato."
         onConfirm={onLeave}
       />
     </Card>
@@ -64,11 +68,13 @@ export function TripPage() {
         </Card>
       )}
 
-      <Card title="Prossimamente">
-        <p className="text-sm text-slate-600">
-          Budget di gruppo con semaforo, spese e saldi arriveranno nei prossimi rilasci.
-        </p>
-      </Card>
+      {isParticipant ? (
+        <Card title="Prossimamente">
+          <p className="text-sm text-slate-600">
+            Saldi di ciascuno e rimborsi minimi per pareggiare i conti arriveranno nel prossimo rilascio.
+          </p>
+        </Card>
+      ) : null}
 
       {isAdmin ? <TripSettingsCard trip={trip} /> : null}
       <LeaveTripCard trip={trip} />

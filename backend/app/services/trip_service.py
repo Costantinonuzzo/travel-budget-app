@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError
@@ -22,6 +22,9 @@ from app.models import (
     AuditEntity,
     AuditLog,
     BudgetVisibility,
+    Expense,
+    ExpensePayer,
+    ExpenseSplit,
     MemberRole,
     ParticipationStatus,
     Trip,
@@ -318,8 +321,18 @@ async def update_trip(db: AsyncSession, access: TripAccess, data: TripUpdate) ->
 
 
 async def delete_trip(db: AsyncSession, access: TripAccess) -> None:
-    # In v0.1 senza spese l'eliminazione è definitiva (membri e storico in cascata).
-    # Dal taglio spese: un viaggio con movimenti contabili verrà archiviato, non eliminato.
+    # Senza spese l'eliminazione è definitiva (membri, schede e storico in cascata).
+    # Con spese attive no: i conti del gruppo non possono sparire per mano di uno solo
+    has_expenses = await db.scalar(
+        select(exists().where(Expense.trip_id == access.trip.id, Expense.deleted_at.is_(None)))
+    )
+    if has_expenses:
+        raise AppError(
+            "TRIP_HAS_EXPENSES",
+            "Il viaggio ha spese registrate: eliminale prima, oppure lascia il viaggio così "
+            "com'è per tenere i conti del gruppo.",
+            status.HTTP_409_CONFLICT,
+        )
     await db.execute(delete(Trip).where(Trip.id == access.trip.id))
     await db.commit()
 
@@ -531,9 +544,14 @@ async def leave_trip(db: AsyncSession, access: TripAccess) -> LeaveResult:
             raise _last_admin("Sei l'unico admin: nomina un altro admin prima di uscire.")
         raise _last_admin("Sei l'unico partecipante: se non ti serve più, elimina il viaggio.")
 
-    # Dal taglio spese: con saldo diverso da zero o spese collegate lo stato sarà
-    # WITHDRAWN_OPEN_BALANCE e open_balance riporterà il saldo residuo.
-    open_balance = Decimal("0.00")
+    # Chi compare in qualche spesa resta nei conti come WITHDRAWN_OPEN_BALANCE, con il
+    # saldo ancora aperto; chi non ha mai speso nulla esce del tutto (LEFT)
+    open_balance = await _open_balance(db, trip.id, member.user_id)
+    new_status = (
+        ParticipationStatus.LEFT
+        if open_balance is None
+        else ParticipationStatus.WITHDRAWN_OPEN_BALANCE
+    )
     _audit_member(
         db,
         trip.id,
@@ -541,12 +559,38 @@ async def leave_trip(db: AsyncSession, access: TripAccess) -> LeaveResult:
         member.user_id,
         AuditAction.UPDATE,
         {"participation_status": member.participation_status},
-        {"participation_status": ParticipationStatus.LEFT},
+        {"participation_status": new_status},
     )
-    member.participation_status = ParticipationStatus.LEFT
+    member.participation_status = new_status
     member.personal_budget_limit = None
     await db.commit()
-    return LeaveResult(participation_status=ParticipationStatus.LEFT, open_balance=open_balance)
+    return LeaveResult(
+        participation_status=new_status, open_balance=open_balance or Decimal("0.00")
+    )
+
+
+async def _open_balance(db: AsyncSession, trip_id: UUID, user_id: UUID) -> Decimal | None:
+    """Pagato meno dovuto sulle spese attive; None se la persona non compare in nessuna."""
+    active = (Expense.trip_id == trip_id, Expense.deleted_at.is_(None))
+    paid_rows = (
+        await db.execute(
+            select(func.count(), func.coalesce(func.sum(ExpensePayer.amount_paid_base), 0))
+            .join(Expense, Expense.id == ExpensePayer.expense_id)
+            .where(ExpensePayer.user_id == user_id, *active)
+        )
+    ).one()
+    owed_rows = (
+        await db.execute(
+            select(func.count(), func.coalesce(func.sum(ExpenseSplit.amount_owed_base), 0))
+            .join(Expense, Expense.id == ExpenseSplit.expense_id)
+            .where(ExpenseSplit.user_id == user_id, *active)
+        )
+    ).one()
+    paid_count, paid = paid_rows
+    owed_count, owed = owed_rows
+    if paid_count == 0 and owed_count == 0:
+        return None
+    return Decimal(paid) - Decimal(owed)
 
 
 # ---------------------------------------------------------------------- storico

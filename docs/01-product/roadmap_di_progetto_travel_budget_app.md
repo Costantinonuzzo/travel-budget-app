@@ -4,13 +4,24 @@
 
 **Modulo Documentale:** `01-product`
 
-**Versione:** 1.1 — rev. 13/12/2026: `v0.1` alleggerita (governance e slot in `v1.0`), audit log anticipato in `v0.1`
+**Versione:** 1.2 — rev. 13/12/2026: `v0.1` alleggerita (governance e slot in `v1.0`), audit log anticipato in `v0.1`. v1.2: stato reale dei lavori (Fase 0 chiusa, `v0.1` in corso), nuovo filone *Trova, compra e collega* (import degli acquisti in `v1.0`, ricerca tramite partner affiliati in `v1.5`)
 
 **Riferimenti:** `PRD_Travel_Budget_App.md`, `business-rules.md`, `database-schema.md`
 
 ## 1. Fotografia Attuale del Progetto (Stato dei Lavori)
 
-Il progetto si trova attualmente nella **Fase 0 (Fondamenta di Prodotto & Architettura)**: l'intera analisi funzionale è stata completata e lo schema relazionale del database PostgreSQL è già definito. Prima di avviare la scrittura del codice (`v0.1`), mancano soltanto due documenti tecnici di raccordo e l'inizializzazione della repository.
+**Aggiornamento 13/12/2026.** La Fase 0 è chiusa (documenti, monorepo, PostgreSQL in Docker, CI su GitHub) e la **Fase 1 (`v0.1`)** procede a tagli verticali, ognuno con backend, interfaccia, test e prova nel browser:
+
+| Taglio | Contenuto | Stato |
+| :--- | :--- | :---: |
+| 1 | Registrazione, login, sessione con refresh token in cookie | ✅ |
+| 2 | Viaggi, link di invito, membri, ruoli, storico | ✅ |
+| 3 | Proposte, voti, conferma, itinerario, partecipazione alle tappe | ✅ |
+| 4 | Budget personale (speso, pianificato, residuo) e semaforo | ✅ |
+| 5 | Spese reali, 4 divisioni, centesimo residuo, acconti collegati alle tappe, idempotenza | ✅ |
+| 6 | Saldi netti, rimborsi minimi (*Min-Cash-Flow*) e "Segna come saldato" | ⏳ Prossimo |
+
+Il resto di questa sezione descrive la situazione di partenza ed è mantenuto come riferimento storico.
 
 ### 1.1 Documentazione Completata
 
@@ -48,10 +59,10 @@ Calibrata per uno **sviluppo individuale (solo developer)** con stack **Python/F
 
 | Fase | Versione | Stato Attuale | Obiettivo Principale | Focus Tecnico | 
 | ----- | ----- | :---: | ----- | ----- | 
-| **Fase 0** | **Foundations** | 🟡 **In corso (75%)** | Chiudere specifica API/Sistema e avviare il repo | Docs, PostgreSQL DDL, Monorepo GitHub | 
-| **Fase 1** | **`v0.1` Core Alpha** | ⬜ Pianificata | Testare il flusso *Budget-First* su un viaggio reale | FastAPI REST, PostgreSQL, UI Web base | 
-| **Fase 2** | **`v1.0` MVP Pubblico** | ⬜ Pianificata | Esperienza collaborativa completa per gruppi | Link Importer, Multi-valuta, Mappa, WebSocket | 
-| **Fase 3** | **`v1.5` Ricerca & PWA** | ⬜ Pianificata | Ricerca offerte interna e affidabilità in viaggio | API Voli/Hotel, Redis, PWA Offline, Vault PDF | 
+| **Fase 0** | **Foundations** | ✅ **Completata** | Chiudere specifica API/Sistema e avviare il repo | Docs, PostgreSQL DDL, Monorepo GitHub | 
+| **Fase 1** | **`v0.1` Core Alpha** | 🟡 **In corso (5 tagli su 6)** | Testare il flusso *Budget-First* su un viaggio reale | FastAPI REST, PostgreSQL, UI Web base | 
+| **Fase 2** | **`v1.0` MVP Pubblico** | ⬜ Pianificata | Esperienza collaborativa completa per gruppi | Link Importer, import acquisti con AI, Multi-valuta, Mappa, WebSocket | 
+| **Fase 3** | **`v1.5` Ricerca & PWA** | ⬜ Pianificata | Trovare voli, alloggi e trasporti migliori e viaggiare offline | Partner affiliati, Redis, PWA Offline, Vault PDF | 
 | **Fase 4** | **`v2.0` Scala & AI** | ⬜ Pianificata | Automazione avanzata e monetizzazione | Price Alert, OCR scontrini, Routing, Export | 
 
 ## 4. Dettaglio Operativo delle Fasi
@@ -108,7 +119,9 @@ Calibrata per uno **sviluppo individuale (solo developer)** con stack **Python/F
 
   * **Governance & Slot Alternativi:** Modalità `GUIDED` / `HORIZONTAL` per la conferma delle proposte e raggruppamento in `proposal_slots` con archiviazione automatica delle alternative.
 
-  * **Trasparenza & Casi Limite:** Commenti per singola proposta, gestione cambio date (*Tappe da riprogrammare*) e stato *Ritirato con saldo aperto*.
+  * **Collegamento degli Acquisti (*Trova, compra e collega*, parte 1):** chi ha comprato un biglietto o un servizio carica il PDF di conferma o inoltra l'email; un modello AI legge fornitore, importo, date e codice di prenotazione e propone la spesa già collegata alla tappa (acconto o saldo), con il documento allegato. Nessun dato viene salvato senza la conferma della persona. Dal link dell'annuncio (Smart Link Importer) si crea invece la proposta.
+
+  * **Trasparenza & Casi Limite:** Commenti per singola proposta. *(Gestione cambio date con "Tappe da riprogrammare" e stato "Ritirato con saldo aperto" sono già arrivati in `v0.1`.)*
 
 * **Criterio di uscita:** Sessioni simultanee desktop/mobile sincronizzate senza ricaricamento pagina e gestione completa dei viaggi extra-UE in valuta estera.
 
@@ -118,7 +131,7 @@ Calibrata per uno **sviluppo individuale (solo developer)** con stack **Python/F
 
 * **Incluso:**
 
-  * **Motore Ricerca Voli e Alloggi:** Integrazione API aggregatrici (es. Amadeus/Kiwi per voli, partner alloggi) con caching su **Redis** e filtro automatico *"In-Budget"*.
+  * **Ricerca Voli, Alloggi e Trasporti tramite Partner (*Trova, compra e collega*, parte 2):** decisione del 13/12/2026: la ricerca passa da programmi di **affiliazione** (es. Travelpayouts, che aggrega voli, hotel, treni e noleggi), con caching su **Redis** e filtro automatico *"In-Budget"* calcolato sul residuo di ciascuno. Un risultato diventa una proposta da votare; l'acquisto avviene sul sito del partner e torna nell'app come spesa collegata (parte 1). L'app **non vende direttamente** (niente Duffel o simili per ora: si diventerebbe venditori, con assistenza e rimborsi a carico). L'account affiliato lo apre il titolare del progetto. Verifica fornitori del 13/12/2026: Amadeus Self-Service chiuso nel 2026; Booking Demand API solo con contratto Managed Affiliate; Airbnb senza API pubblica di ricerca.
 
   * **Simulatore di Scenario ("What-if"):** Confronto rapido tra combinazioni diverse di proposte (es. *Volo A + Hotel B* vs *Volo C + Airbnb D*) sul budget residuo.
 
@@ -140,7 +153,7 @@ Calibrata per uno **sviluppo individuale (solo developer)** con stack **Python/F
 
   * **Logistica Mappa Avanzata:** Calcolo automatico tempi di spostamento tra tappe consecutive e segnalazione di sovrapposizioni orarie irrealistiche.
 
-  * **Export & Integrazioni:** Esportazione itinerario in PDF, sincronizzazione con Google/Apple Calendar e link affiliati nei risultati di ricerca.
+  * **Export & Integrazioni:** Esportazione itinerario in PDF e sincronizzazione con Google/Apple Calendar. *(I link affiliati sono anticipati in `v1.5` con la ricerca tramite partner.)*
 
 ## 5. Matrice Rischi Tecnici e Mitigazioni
 
@@ -148,5 +161,7 @@ Calibrata per uno **sviluppo individuale (solo developer)** con stack **Python/F
 | ----- | :---: | ----- | 
 | **Dispersione prima del lancio** (troppo tempo su feature secondarie) | `v0.1` | Blocco rigido delle feature `v1.0+` finché il ciclo `v0.1` non è testato su un viaggio reale. | 
 | **Blocchi anti-bot sui portali di prenotazione** (Booking, Ryanair, Airbnb) | `v1.0` | Parsing leggero lato server con fallback manuale immediato se il prezzo non è estraibile. | 
-| **Conflitti di sincronizzazione Offline vs. Real-Time** | `v1.5` | Regola *Append-Only* offline: senza rete si creano solo nuove spese con UUID generato dal client (idempotenza), bloccando modifiche su record esistenti. | 
+| **Conflitti di sincronizzazione Offline vs. Real-Time** | `v1.5` | Regola *Append-Only* offline: senza rete si creano solo nuove spese con UUID generato dal client (idempotenza), bloccando modifiche su record esistenti. |
+| **Fornitori di ricerca che chiudono o cambiano condizioni** (es. Amadeus Self-Service chiuso nel 2026) | `v1.5` | Un solo modulo `search` con adattatori per partner: si sostituisce il fornitore senza toccare proposte, budget e spese. |
+| **Errori di lettura delle conferme d'acquisto con AI** | `v1.0` | La lettura propone, la persona conferma: importo, data e tappa si correggono nel form prima di salvare; il documento originale resta allegato. | 
 | **Esaurimento quote gratuite API Voli/Mappe** | `v1.5` | Cache su Redis (15–30 minuti per ricerca/tratta) e rate limiting per utente. | 

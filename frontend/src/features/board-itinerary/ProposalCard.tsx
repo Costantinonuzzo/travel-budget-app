@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { describeApiError } from "@/api/errors";
 import { Badge, Button, FormAlert } from "@/components/ui";
+import { type BudgetSimulation, simulateItem } from "@/features/budget/api";
+import { ImpactPreview } from "@/features/budget/ImpactPreview";
 import type { TripDetail } from "@/features/trips/api";
 import { ConfirmAction } from "@/features/trips/ConfirmAction";
 import { useAuthStore } from "@/stores/authStore";
+import { useTripUiStore } from "@/stores/tripUiStore";
 import { confirmItem, deleteItem, type TripItem, updateItem, VOTE_VALUES, type VoteValue, voteItem } from "./api";
 import { formValuesFromItem, useItemsCache } from "./cache";
 import { ItemCost, ItemHeading } from "./ItemDetails";
@@ -30,10 +33,15 @@ interface ProposalCardProps {
 
 export function ProposalCard({ item, trip, onConfirmed }: ProposalCardProps) {
   const userId = useAuthStore((s) => s.user?.id);
+  const scope = useTripUiStore((s) => s.budgetScope);
   const cache = useItemsCache(trip.id);
   const [editing, setEditing] = useState(false);
   const [pendingVote, setPendingVote] = useState<VoteValue | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [simulation, setSimulation] = useState<BudgetSimulation | null>(null);
+  // Regola di business: prima di confermare una proposta che porta il semaforo al rosso serve un ok esplicito
+  const [redWarning, setRedWarning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isAdmin = trip.my_role === "ADMIN";
   const canDelete = isAdmin || item.created_by === userId;
@@ -58,10 +66,29 @@ export function ProposalCard({ item, trip, onConfirmed }: ProposalCardProps) {
       }
     });
 
-  const onConfirm = () =>
+  const onSimulate = () =>
+    run(async () => {
+      setSimulating(true);
+      try {
+        setSimulation(await simulateItem(trip.id, item.id, scope));
+      } finally {
+        setSimulating(false);
+      }
+    });
+
+  const onConfirm = (force = false) =>
     run(async () => {
       setConfirming(true);
       try {
+        if (!force) {
+          const preview = await simulateItem(trip.id, item.id, scope);
+          setSimulation(preview);
+          if (preview.simulated.group_semaphore.status === "RED") {
+            setRedWarning(true);
+            return;
+          }
+        }
+        setRedWarning(false);
         const confirmed = await confirmItem(trip.id, item.id);
         cache.upsert(confirmed);
         onConfirmed(confirmed);
@@ -126,13 +153,34 @@ export function ProposalCard({ item, trip, onConfirmed }: ProposalCardProps) {
         </div>
       ) : null}
 
+      {simulation ? <ImpactPreview simulation={simulation} currency={trip.base_currency} /> : null}
       <FormAlert message={error} />
+      {redWarning ? (
+        <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <p className="text-sm text-red-800">
+            Confermandola il gruppo va fuori budget per almeno un partecipante. Vuoi confermarla comunque?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" pending={confirming} onClick={() => void onConfirm(true)}>
+              Conferma comunque
+            </Button>
+            <Button variant="ghost" disabled={confirming} onClick={() => setRedWarning(false)}>
+              Annulla
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-start gap-2 border-t border-slate-100 pt-3">
-        {isAdmin ? (
+        {isAdmin && !redWarning ? (
           <Button pending={confirming} onClick={() => void onConfirm()}>
             Conferma nell'itinerario
           </Button>
         ) : null}
+        {simulation ? null : (
+          <Button variant="secondary" pending={simulating} onClick={() => void onSimulate()}>
+            Simula impatto
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => setEditing(true)}>
           Modifica
         </Button>

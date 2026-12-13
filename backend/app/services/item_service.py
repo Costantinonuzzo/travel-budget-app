@@ -7,6 +7,7 @@ modifica e le elimina solo l'ADMIN e ogni cambiamento finisce nello storico.
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -21,6 +22,7 @@ from app.core.exceptions import AppError
 from app.models import (
     AuditAction,
     AuditEntity,
+    Expense,
     ItemParticipant,
     ItemStatus,
     ItemVote,
@@ -33,7 +35,7 @@ from app.models import (
     User,
     VoteValue,
 )
-from app.schemas.item import ItemCreate, ItemOut, ItemUpdate, VoteSummary
+from app.schemas.item import ItemCreate, ItemOut, ItemUpdate, PaymentStatus, VoteSummary
 from app.services import audit_service
 from app.services.trip_service import TripAccess
 
@@ -93,12 +95,47 @@ def is_outside_trip_dates(item: TripItem, trip: Trip) -> bool:
     return trip.end_date is not None and last > trip.end_date
 
 
-def _share(cost: Decimal, mode: str, participants: int) -> Decimal | None:
+def share_of(cost: Decimal, mode: str, participants: int) -> Decimal | None:
     if mode == PricingMode.FIXED_PER_PERSON:
         return cost
     if participants == 0:
         return None
     return (cost / participants).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+@dataclass
+class Payments:
+    """Spese reali collegate a una scheda."""
+
+    paid: Decimal = Decimal("0.00")
+    deposits: Decimal = Decimal("0.00")
+    fully_paid: bool = False
+
+    @property
+    def status(self) -> PaymentStatus:
+        if self.fully_paid:
+            return PaymentStatus.PAID
+        return PaymentStatus.DEPOSIT if self.deposits > 0 else PaymentStatus.UNPAID
+
+
+async def load_payments(db: AsyncSession, item_ids: Sequence[UUID]) -> defaultdict[UUID, Payments]:
+    payments: defaultdict[UUID, Payments] = defaultdict(Payments)
+    if not item_ids:
+        return payments
+    for linked_id, is_deposit, total in await db.execute(
+        select(Expense.linked_item_id, Expense.is_deposit, func.sum(Expense.amount_base))
+        .where(Expense.linked_item_id.in_(item_ids), Expense.deleted_at.is_(None))
+        .group_by(Expense.linked_item_id, Expense.is_deposit)
+    ):
+        if linked_id is None:
+            continue
+        entry = payments[linked_id]
+        entry.paid += total
+        if is_deposit:
+            entry.deposits += total
+        else:
+            entry.fully_paid = True
+    return payments
 
 
 def _snapshot(item: TripItem, fields: Iterable[str]) -> dict[str, Any]:
@@ -149,8 +186,10 @@ async def _build(
     my_votes: dict[UUID, str] = {}
     opted_out: dict[UUID, set[UUID]] = defaultdict(set)
     confirmed_members: set[UUID] = set()
+    payments: defaultdict[UUID, Payments] = defaultdict(Payments)
 
     if not viewer:
+        payments = await load_payments(db, item_ids)
         for item_id, vote, count in await db.execute(
             select(ItemVote.item_id, ItemVote.vote, func.count())
             .where(ItemVote.item_id.in_(item_ids))
@@ -192,6 +231,8 @@ async def _build(
             "my_participation": None,
             "votes": None,
             "my_vote": None,
+            "paid_amount_base": None,
+            "payment_status": None,
         }
         if not viewer:
             participants = len(confirmed_members - opted_out[item.id])
@@ -201,7 +242,7 @@ async def _build(
                 "original_currency": item.original_currency,
                 # v0.1 mono-valuta: tasso 1, il contratto è già pronto per la v1.0
                 "estimated_cost_base": item.estimated_cost_original,
-                "share_per_person": _share(
+                "share_per_person": share_of(
                     item.estimated_cost_original, item.pricing_mode, participants
                 ),
                 "participants_count": participants,
@@ -212,6 +253,8 @@ async def _build(
                     oppose=counts[VoteValue.OPPOSE],
                 ),
                 "my_vote": my_votes.get(item.id),
+                "paid_amount_base": payments[item.id].paid,
+                "payment_status": payments[item.id].status,
             }
         result.append(
             ItemOut(

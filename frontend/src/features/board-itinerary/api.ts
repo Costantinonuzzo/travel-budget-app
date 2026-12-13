@@ -9,6 +9,8 @@ export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 export type PricingMode = (typeof PRICING_MODES)[number];
 export type VoteValue = (typeof VOTE_VALUES)[number];
 export type ItemStatus = "PROPOSAL" | "CONFIRMED" | "NEEDS_RESCHEDULE";
+/** DEPOSIT: finora solo acconti. PAID: c'è un pagamento completo collegato. */
+export type PaymentStatus = "UNPAID" | "DEPOSIT" | "PAID";
 
 export interface VoteSummary {
   approve: number;
@@ -44,6 +46,9 @@ export interface TripItem {
   my_participation: boolean | null;
   votes: VoteSummary | null;
   my_vote: VoteValue | null;
+  /** Somma delle spese collegate (acconti e saldo). */
+  paid_amount_base: string | null;
+  payment_status: PaymentStatus | null;
 }
 
 export interface ItemInput {

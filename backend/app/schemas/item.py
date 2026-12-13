@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -107,6 +108,12 @@ class ParticipationRequest(BaseModel):
     is_participating: bool
 
 
+class PaymentStatus(StrEnum):
+    UNPAID = "UNPAID"
+    DEPOSIT = "DEPOSIT"  # finora solo acconti: il resto stimato è ancora da pagare
+    PAID = "PAID"  # c'è un pagamento completo collegato
+
+
 class VoteSummary(BaseModel):
     approve: int
     neutral: int
@@ -142,3 +149,7 @@ class ItemOut(BaseModel):
     my_participation: bool | None
     votes: VoteSummary | None
     my_vote: VoteValue | None
+    paid_amount_base: Money | None = Field(
+        description="Somma delle spese collegate alla scheda (acconti e saldo)"
+    )
+    payment_status: PaymentStatus | None

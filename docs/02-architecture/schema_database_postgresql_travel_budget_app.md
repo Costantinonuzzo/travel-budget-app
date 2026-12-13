@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.1 — rev. 13/12/2026: `CITEXT` per le email, scadenza inviti, tabelle `refresh_tokens` e `idempotency_keys`, governance e slot spostati in `v1.0`
+**Versione:** 1.2 — rev. 13/12/2026: `CITEXT` per le email, scadenza inviti, tabelle `refresh_tokens` e `idempotency_keys`, governance e slot spostati in `v1.0`. v1.2: colonna `expenses.is_deposit` e spese create dalla migrazione Alembic `0004`
 
 **Riferimenti:** `PRD_Travel_Budget_App.md`, `business-rules.md`
 
@@ -202,6 +202,9 @@ CREATE TABLE expenses (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     trip_id                 UUID NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
     linked_item_id          UUID REFERENCES trip_items(id) ON DELETE SET NULL,
+    -- Con una tappa collegata: true = acconto (il resto stimato resta in P),
+    -- false = pagamento completo (la tappa esce da P). Senza tappa è sempre false.
+    is_deposit              BOOLEAN NOT NULL DEFAULT false,
     description             VARCHAR(200) NOT NULL,
     category                VARCHAR(30) NOT NULL
                             CHECK (category IN ('TRANSPORT', 'ACCOMMODATION', 'ACTIVITY', 'FOOD', 'OTHER')),
@@ -230,9 +233,11 @@ CREATE TABLE expense_splits (
     expense_id          UUID NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
     user_id             UUID NOT NULL REFERENCES users(id),
     amount_owed_base    NUMERIC(12, 2) NOT NULL CHECK (amount_owed_base >= 0),
-    share_value         NUMERIC(10, 4),
+    share_value         NUMERIC(10, 4),  -- percentuale con split PERCENTAGE, altrimenti NULL
     PRIMARY KEY (expense_id, user_id)
 );
+-- Implementazione v0.1 (migrazione 0004): expenses, expense_payers, expense_splits e
+-- idempotency_keys. settlements arriverà con il taglio dei saldi.
 
 CREATE TABLE settlements (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -314,7 +319,12 @@ CREATE INDEX idx_refresh_tokens_expires ON refresh_tokens(expires_at);
 CREATE INDEX idx_idempotency_keys_expires ON idempotency_keys(expires_at);
 ```
 
-Un job giornaliero (in `v0.1` basta un comando schedulato o un task all'avvio) elimina le righe di `refresh_tokens` e `idempotency_keys` con `expires_at < now()`.
+Un job giornaliero (in `v0.1` basta un comando schedulato o un task all'avvio) elimina le righe di `refresh_tokens` e `idempotency_keys` con `expires_at < now()`. Nel frattempo ogni nuova chiave di idempotenza cancella quelle scadute dello stesso utente, e una chiave scaduta riusata viene trattata come nuova.
+
+**Note di implementazione delle spese (`v0.1`):**
+* `trip_members.penny_allocation_count` si legge e si aggiorna con `SELECT ... FOR UPDATE` sulle righe dei membri del viaggio in ordine di `user_id`, così due spese registrate insieme non assegnano due volte lo stesso centesimo e non si bloccano a vicenda.
+* Due richieste con la stessa `Idempotency-Key` si mettono in fila con `pg_advisory_xact_lock` su un hash di utente e chiave: la seconda trova la risposta salvata dalla prima.
+* L'eliminazione di una spesa è logica (`deleted_at`): saldi, budget e tappe pagate considerano solo le spese con `deleted_at IS NULL`. Un viaggio con spese attive non si può eliminare.
 
 ## 5. Estensioni previste per `v1.0` (migrazione Alembic dedicata)
 

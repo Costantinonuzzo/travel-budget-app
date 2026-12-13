@@ -10,3 +10,10 @@ Money = Annotated[
     Field(ge=0, max_digits=12, decimal_places=2, examples=["850.00"]),
     PlainSerializer(lambda value: f"{value:.2f}", return_type=str, when_used="json"),
 ]
+
+# Importo che può essere negativo (es. residuo di budget sforato): stesso formato in uscita
+SignedMoney = Annotated[
+    Decimal,
+    Field(max_digits=12, decimal_places=2, examples=["-35.50"]),
+    PlainSerializer(lambda value: f"{value:.2f}", return_type=str, when_used="json"),
+]

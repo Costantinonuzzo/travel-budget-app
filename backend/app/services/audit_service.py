@@ -28,6 +28,11 @@ def _to_json(value: Any) -> Any:
         return f"{value:.2f}"
     if isinstance(value, UUID):
         return str(value)
+    # Paganti e quote delle spese: dizionari annidati con chiavi UUID e importi Decimal
+    if isinstance(value, Mapping):
+        return {str(_to_json(key)): _to_json(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_to_json(item) for item in value]
     return value
 
 

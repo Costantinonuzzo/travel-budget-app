@@ -6,6 +6,7 @@ import { describeApiError } from "@/api/errors";
 import { FormField } from "@/components/FormField";
 import { Button, Card, FormAlert } from "@/components/ui";
 import { itemKeys } from "@/features/board-itinerary/api";
+import { budgetKeys } from "@/features/budget/api";
 import { type TripDetail, tripKeys, updateMyMembership } from "./api";
 import { StatusChoice } from "./StatusChoice";
 import { type ParticipationInput, type ParticipationValues, participationSchema } from "./schemas";
@@ -46,6 +47,7 @@ export function MyParticipationCard({ trip }: { trip: TripDetail }) {
         queryClient.invalidateQueries({ queryKey: tripKeys.all }),
         // Le quote a testa contano solo i confermati
         queryClient.invalidateQueries({ queryKey: itemKeys.list(trip.id) }),
+        queryClient.invalidateQueries({ queryKey: budgetKeys.all(trip.id) }),
       ]);
       reset(undefined, { keepValues: true });
       setMessage({ text: "Modifiche salvate.", tone: "success" });

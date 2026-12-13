@@ -7,6 +7,7 @@ import type { TripDetail } from "@/features/trips/api";
 import { ConfirmAction } from "@/features/trips/ConfirmAction";
 import { useTrip } from "@/features/trips/tripContext";
 import { formatLongDay, formatWallClockTime } from "@/utils/date";
+import { formatMoney } from "@/utils/money";
 import { confirmItem, deleteItem, itemsQuery, setItemParticipation, type TripItem, updateItem } from "./api";
 import { formValuesFromItem, useItemsCache } from "./cache";
 import { ItemCost, ItemHeading } from "./ItemDetails";
@@ -50,6 +51,25 @@ function ParticipationToggle({ item, trip }: { item: TripItem; trip: TripDetail 
         Partecipo
       </label>
       <FormAlert message={error} />
+    </div>
+  );
+}
+
+/** Stato del pagamento della tappa e scorciatoia per registrare acconto o saldo. */
+function PaymentLine({ item, trip }: { item: TripItem; trip: TripDetail }) {
+  if (item.payment_status === null) return null;
+  const active = trip.my_participation_status === "CONFIRMED" || trip.my_participation_status === "MAYBE";
+  const paid = item.paid_amount_base ? formatMoney(item.paid_amount_base, trip.base_currency) : "";
+  const link = `/trips/${trip.id}/expenses?item=${encodeURIComponent(item.id)}`;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {item.payment_status === "PAID" ? <Badge tone="emerald">Pagata · {paid}</Badge> : null}
+      {item.payment_status === "DEPOSIT" ? <Badge tone="amber">Acconto versato · {paid}</Badge> : null}
+      {active && item.payment_status !== "PAID" ? (
+        <Link to={link} className="font-medium text-slate-900 underline underline-offset-2">
+          {item.payment_status === "DEPOSIT" ? "Registra il saldo" : "Registra pagamento"}
+        </Link>
+      ) : null}
     </div>
   );
 }
@@ -123,6 +143,7 @@ function StopCard({ item, trip, compact = false }: { item: TripItem; trip: TripD
           <ItemCost item={item} currency={trip.base_currency} />
         </div>
       </div>
+      <PaymentLine item={item} trip={trip} />
       <ParticipationToggle item={item} trip={trip} />
       <FormAlert message={error} />
       {isAdmin ? (

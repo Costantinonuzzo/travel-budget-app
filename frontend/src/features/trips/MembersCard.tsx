@@ -3,6 +3,7 @@ import { useState } from "react";
 import { describeApiError } from "@/api/errors";
 import { Badge, Card, FormAlert, InlineSpinner } from "@/components/ui";
 import { itemKeys } from "@/features/board-itinerary/api";
+import { budgetKeys } from "@/features/budget/api";
 import { useAuthStore } from "@/stores/authStore";
 import { formatMoney } from "@/utils/money";
 import { changeMemberRole, type Member, type MemberRole, membersQuery, type TripDetail, tripKeys } from "./api";
@@ -47,6 +48,7 @@ export function MembersCard({ trip }: { trip: TripDetail }) {
         queryClient.invalidateQueries({ queryKey: tripKeys.all }),
         // I VIEWER non contano nelle quote a testa
         queryClient.invalidateQueries({ queryKey: itemKeys.list(trip.id) }),
+        queryClient.invalidateQueries({ queryKey: budgetKeys.all(trip.id) }),
       ]);
     } catch (err) {
       setRoleError(describeApiError(err));
