@@ -73,6 +73,11 @@ export function TripShell() {
         <NavLink to={`${base}/itinerary`} className={tabClass}>
           Itinerario
         </NavLink>
+        {trip.my_role !== "VIEWER" ? (
+          <NavLink to={`${base}/expenses`} className={tabClass}>
+            Spese
+          </NavLink>
+        ) : null}
       </nav>
       <Outlet context={trip} />
     </>

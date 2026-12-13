@@ -1,5 +1,6 @@
 import type { TripItem } from "@/features/board-itinerary/api";
 import type { BudgetSummary, GroupSemaphore, PersonalBudget } from "@/features/budget/api";
+import type { Expense } from "@/features/expenses/api";
 import type { InvitePreview, Member, TripDetail, TripSummary } from "@/features/trips/api";
 import { USER } from "./mockApi";
 
@@ -102,6 +103,8 @@ export function tripItem(overrides: Partial<TripItem> = {}): TripItem {
     my_participation: true,
     votes: { approve: 0, neutral: 0, oppose: 0 },
     my_vote: null,
+    paid_amount_base: "0.00",
+    payment_status: "UNPAID",
     ...overrides,
   };
 }
@@ -117,6 +120,8 @@ export function viewerItem(overrides: Partial<TripItem> = {}): TripItem {
     my_participation: null,
     votes: null,
     my_vote: null,
+    paid_amount_base: null,
+    payment_status: null,
     ...overrides,
   });
 }
@@ -160,5 +165,34 @@ export function budgetSummary(
       common_threshold: null,
       ...group_semaphore,
     },
+  };
+}
+
+export function expense(overrides: Partial<Expense> = {}): Expense {
+  return {
+    id: "e-1",
+    description: "Cena al Time Out Market",
+    category: "FOOD",
+    expense_date: "2026-08-11T12:00:00Z",
+    amount_original: "90.00",
+    currency_original: "EUR",
+    exchange_rate_frozen: "1.000000",
+    amount_base: "90.00",
+    is_bank_override: false,
+    split_mode: "EQUAL",
+    linked_item_id: null,
+    linked_item_title: null,
+    is_deposit: false,
+    payers: [{ user_id: USER.id, display_name: USER.display_name, amount_paid_base: "90.00" }],
+    splits: [
+      { user_id: USER.id, display_name: USER.display_name, amount_owed_base: "45.00", share_value: null },
+      { user_id: "u-3", display_name: "Luca", amount_owed_base: "45.00", share_value: null },
+    ],
+    my_share: "45.00",
+    created_by: USER.id,
+    created_by_name: USER.display_name,
+    created_at: "2026-12-13T10:00:00Z",
+    updated_at: "2026-12-13T10:00:00Z",
+    ...overrides,
   };
 }

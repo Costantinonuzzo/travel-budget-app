@@ -12,11 +12,12 @@ import { TripPage } from "@/features/trips/TripPage";
 import { TripShell } from "@/features/trips/TripShell";
 import { TripsPage } from "@/features/trips/TripsPage";
 
-// Lavagna e itinerario si scaricano solo quando servono: il primo caricamento resta leggero
+// Lavagna, itinerario e spese si scaricano solo quando servono: il primo caricamento resta leggero
 const BoardPage = lazy(() => import("@/features/board-itinerary/BoardPage").then((m) => ({ default: m.BoardPage })));
 const ItineraryPage = lazy(() =>
   import("@/features/board-itinerary/ItineraryPage").then((m) => ({ default: m.ItineraryPage })),
 );
+const ExpensesPage = lazy(() => import("@/features/expenses/ExpensesPage").then((m) => ({ default: m.ExpensesPage })));
 const pageFallback = <InlineSpinner />;
 
 export default function App() {
@@ -52,6 +53,14 @@ export default function App() {
               element={
                 <Suspense fallback={pageFallback}>
                   <ItineraryPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="expenses"
+              element={
+                <Suspense fallback={pageFallback}>
+                  <ExpensesPage />
                 </Suspense>
               }
             />
