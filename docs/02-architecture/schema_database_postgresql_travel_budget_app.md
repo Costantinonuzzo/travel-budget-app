@@ -148,8 +148,13 @@ CREATE TABLE trip_items (
     end_datetime            TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK (end_datetime IS NULL OR start_datetime IS NULL OR end_datetime >= start_datetime)
+    CHECK (end_datetime IS NULL OR start_datetime IS NULL OR end_datetime >= start_datetime),
+    CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+    CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180)
 );
+-- start_datetime / end_datetime: ora "da orologio" della destinazione salvata come UTC
+-- nominale (la cena delle 20:30 a Lisbona è 20:30Z). Il giorno della tappa è la data UTC.
+-- pricing_mode ha un default solo lato database: l'API lo richiede sempre in creazione.
 
 CREATE TABLE item_votes (
     item_id     UUID NOT NULL REFERENCES trip_items(id) ON DELETE CASCADE,
@@ -159,7 +164,8 @@ CREATE TABLE item_votes (
     PRIMARY KEY (item_id, user_id)
 );
 
--- Predisposizione Commenti (Release v1.0)
+-- Predisposizione Commenti (Release v1.0): non ancora creata, la migrazione 0003 della
+-- v0.1 crea solo trip_items, item_votes e item_participants
 CREATE TABLE item_comments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     item_id     UUID NOT NULL REFERENCES trip_items(id) ON DELETE CASCADE,
@@ -168,6 +174,8 @@ CREATE TABLE item_comments (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Di default ogni membro confermato partecipa: si salva una riga solo quando qualcuno
+-- cambia la propria scelta sulla scheda.
 CREATE TABLE item_participants (
     item_id             UUID NOT NULL REFERENCES trip_items(id) ON DELETE CASCADE,
     user_id             UUID NOT NULL REFERENCES users(id),
@@ -175,7 +183,7 @@ CREATE TABLE item_participants (
     PRIMARY KEY (item_id, user_id)
 );
 
--- Predisposizione Vault Documenti (Release v1.5)
+-- Predisposizione Vault Documenti (Release v1.5): non ancora creata
 CREATE TABLE item_documents (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     item_id     UUID NOT NULL REFERENCES trip_items(id) ON DELETE CASCADE,

@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B)
+**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B). v1.3: proposte, voti, conferma e partecipazione allineati all'implementazione (§2.4), con la convenzione sugli orari delle tappe
 
 **Riferimenti:** `database-schema.md`, `business-rules.md`, `roadmap.md`
 
@@ -16,6 +16,7 @@
 * **Idempotenza delle scritture contabili:** `POST /trips/{trip_id}/expenses` e `POST /trips/{trip_id}/settlements` accettano l'header opzionale `Idempotency-Key: <uuid>` (generato dal client a ogni apertura del form). Una richiesta ripetuta con la stessa chiave e lo stesso payload restituisce la risposta originale senza duplicare la scrittura; la stessa chiave con un payload diverso restituisce `409 IDEMPOTENCY_KEY_REUSED`. Le chiavi scadono dopo 7 giorni (tabella `idempotency_keys`).
 * **Formato Monetario (Anti-Errori Float):** Tutti gli importi (`NUMERIC(12, 2)`) viaggiano nei payload JSON come **stringhe decimali** (es. `"125.50"`, mai `125.5`) per evitare perdite di precisione in virgola mobile tra Python (`Decimal`) e JavaScript (`number`).
 * **Date e Valute:** Date e orari in formato ISO 8601 UTC (`2026-08-10T14:30:00Z`); codici valuta in formato ISO 4217 (`"EUR"`).
+* **Orari delle tappe (`start_datetime`, `end_datetime`):** sono l'ora "da orologio" della destinazione salvata come UTC nominale. Una cena alle 20:30 a Lisbona viaggia come `2026-08-11T20:30:00Z` e il client la mostra come 20:30 senza conversioni di fuso, così chi pianifica da un altro paese vede gli stessi orari di chi è già sul posto. Il giorno del viaggio in cui cade una tappa è la sua data UTC. In ingresso l'orario deve avere un fuso esplicito (`Z` o `+02:00`), altrimenti la richiesta risponde `422`. Con il multi-valuta della `v1.0` arriverà anche il fuso della destinazione.
 * **Predisposizione Multi-Valuta (`v0.1` $\rightarrow$ `v1.0`):** In `v0.1` i campi valuta usano di default `trips.base_currency` e `exchange_rate_frozen = "1.000000"`, ma il contratto JSON include già i campi originali per evitare *breaking changes* in `v1.0`.
 
 ### 1.1 Matrice Permessi (RBAC)
@@ -141,13 +142,17 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/trips/{trip_id}/items` | `VIEWER+` | Lista delle schede filtrate per stato (`?status=PROPOSAL,CONFIRMED,NEEDS_RESCHEDULE`). *I `VIEWER` ricevono solo `CONFIRMED` senza dati di budget.* |
-| `POST` | `/trips/{trip_id}/items` | `PARTICIPANT` | Crea una nuova proposta manuale nella lavagna (`status = PROPOSAL`). |
-| `PATCH` | `/trips/{trip_id}/items/{item_id}` | `PARTICIPANT` | Modifica dettagli, costo stimato, `pricing_mode` o schedulazione (`start_datetime`, `end_datetime`). |
-| `DELETE` | `/trips/{trip_id}/items/{item_id}` | `ADMIN` | Elimina una proposta (consentito anche al creatore se ancora in `PROPOSAL`). |
-| `PUT` | `/trips/{trip_id}/items/{item_id}/vote` | `PARTICIPANT` | Inserisce o modifica il proprio voto (`APPROVE`, `NEUTRAL`, `OPPOSE`). |
-| `POST` | `/trips/{trip_id}/items/{item_id}/confirm` | `ADMIN` | Promuove la proposta a `CONFIRMED` e scrive la voce in `audit_logs`. |
-| `PUT` | `/trips/{trip_id}/items/{item_id}/participation` | `PARTICIPANT` | Imposta `is_participating: true/false` per attività facoltative, ricalcolando le quote in $P$. |
+| `GET` | `/trips/{trip_id}/items` | `VIEWER+` | Schede del viaggio, filtrabili per stato con valori separati da virgola (`?status=PROPOSAL,CONFIRMED,NEEDS_RESCHEDULE`; uno stato sconosciuto risponde `422`). Senza filtro restituisce tutte le schede, dalla più vecchia. *I `VIEWER` ricevono solo l'itinerario (`CONFIRMED` e `NEEDS_RESCHEDULE`) con costi, quote, partecipazione e voti a `null`.* |
+| `POST` | `/trips/{trip_id}/items` | `PARTICIPANT` | Crea una proposta nella lavagna (`status = PROPOSAL`). `pricing_mode` è obbligatorio; `estimated_cost_original` vale `"0.00"` se omesso; in `v0.1` `original_currency`, se presente, deve coincidere con la valuta del viaggio (altrimenti `422` sul campo). Risponde `201` con la scheda. |
+| `PATCH` | `/trips/{trip_id}/items/{item_id}` | `PARTICIPANT` | Aggiornamento parziale di titolo, categoria, `pricing_mode`, costo stimato, link, luogo, coordinate, `is_multi_day` e orari (`null` svuota i campi facoltativi; lo stato **non** si modifica qui). Le proposte le modifica qualsiasi partecipante; le tappe `CONFIRMED` o `NEEDS_RESCHEDULE` solo l'`ADMIN` (`403 FORBIDDEN_ROLE`), con voce in `audit_logs`. |
+| `DELETE` | `/trips/{trip_id}/items/{item_id}` | `PARTICIPANT` | L'`ADMIN` elimina qualsiasi scheda; chi l'ha creata può eliminarla finché è in `PROPOSAL`. Voti e partecipazioni si cancellano a cascata; l'eliminazione di una tappa dell'itinerario finisce in `audit_logs`. Risponde `204`. |
+| `PUT` | `/trips/{trip_id}/items/{item_id}/vote` | `PARTICIPANT` | Inserisce o cambia il proprio voto (`APPROVE`, `NEUTRAL`, `OPPOSE`). Solo sulle proposte: altrimenti `409 ITEM_NOT_VOTABLE`. Risponde con la scheda aggiornata. |
+| `POST` | `/trips/{trip_id}/items/{item_id}/confirm` | `ADMIN` | Porta la scheda (`PROPOSAL` o `NEEDS_RESCHEDULE`) a `CONFIRMED` e scrive la voce in `audit_logs`. Idempotente se è già confermata. Se l'orario cade fuori dalle date del viaggio risponde `409 ITEM_OUTSIDE_TRIP_DATES`. Risponde con la scheda aggiornata. |
+| `PUT` | `/trips/{trip_id}/items/{item_id}/participation` | `PARTICIPANT` | Imposta `is_participating: true/false` sulla singola scheda (di default si partecipa) e risponde con la scheda, con quota e partecipanti ricalcolati. |
+
+**Quota stimata a testa (`share_per_person`):** con `TOTAL_SHARED` è il costo diviso tra i partecipanti alla scheda, arrotondato al centesimo (metà per eccesso); con `FIXED_PER_PERSON` è il prezzo stesso. In `v0.1` i partecipanti (`participants_count`) sono i membri `CONFIRMED` con ruolo `EDITOR` o `ADMIN` che non hanno tolto la partecipazione: restano fuori gli "in forse" e i `VIEWER`, che seguono il viaggio da casa. Se nessuno partecipa la quota è `null`.
+
+**Cambio delle date del viaggio:** dopo un `PATCH /trips/{trip_id}` che modifica `start_date` o `end_date`, le tappe `CONFIRMED` che cadono fuori dalle nuove date passano a `NEEDS_RESCHEDULE` nella stessa transazione, con una voce in `audit_logs` per ciascuna. Nessuna tappa viene eliminata: l'`ADMIN` la sposta (`PATCH`) e la riconferma (`confirm`). Le proposte e le tappe senza orario non cambiano.
 
 **Esempio — `POST /api/v1/trips/{trip_id}/items` (Request):**
 ```json
@@ -164,13 +169,40 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 }
 ```
 
-**Esempio — `POST /api/v1/trips/{trip_id}/items/{item_id}/confirm` (Response `200`):**
+`external_url` e `image_url` accettano solo link `http`/`https` (massimo 2000 caratteri): un link `javascript:` cliccabile sarebbe un XSS.
+
+**Esempio — scheda restituita da `GET`, `POST`, `PATCH`, `vote`, `confirm` e `participation`:**
 ```json
 {
-  "confirmed_item_id": "3d1e9a20-...",
-  "updated_group_semaphore": "YELLOW"
+  "id": "3d1e9a20-...",
+  "title": "Appartamento Alfama vista fiume",
+  "category": "ACCOMMODATION",
+  "status": "CONFIRMED",
+  "pricing_mode": "TOTAL_SHARED",
+  "external_url": "https://www.airbnb.it/rooms/12345",
+  "image_url": null,
+  "location_name": "Alfama",
+  "latitude": null,
+  "longitude": null,
+  "is_multi_day": true,
+  "start_datetime": "2026-08-10T15:00:00Z",
+  "end_datetime": "2026-08-14T11:00:00Z",
+  "created_by": "u-marco",
+  "created_by_name": "Marco",
+  "created_at": "2026-12-13T10:00:00Z",
+  "updated_at": "2026-12-13T10:05:00Z",
+  "estimated_cost_original": "800.00",
+  "original_currency": "EUR",
+  "estimated_cost_base": "800.00",
+  "share_per_person": "266.67",
+  "participants_count": 3,
+  "my_participation": true,
+  "votes": { "approve": 2, "neutral": 1, "oppose": 0 },
+  "my_vote": "APPROVE"
 }
 ```
+
+*Quando arriverà il semaforo di gruppo (§2.3), il client dopo una conferma rileggerà `GET /budget`: la risposta di `confirm` resta la scheda.*
 
 ### 2.5 Spese Reali e Split Contabile
 
@@ -265,6 +297,8 @@ Tutte le risposte di errore seguono uno schema coerente gestito da un *exception
 | `409` | `EMAIL_ALREADY_REGISTERED` | Registrazione con un'email già presente (confronto senza maiuscole). |
 | `409` | `LAST_ADMIN` | Cambio di ruolo o uscita che lascerebbe il viaggio senza `ADMIN` attivi. |
 | `409` | `MEMBER_NOT_ACTIVE` | Un membro `WITHDRAWN_OPEN_BALANCE` prova a cambiare stato o budget. |
+| `409` | `ITEM_NOT_VOTABLE` | Voto su una scheda che non è più in `PROPOSAL`. |
+| `409` | `ITEM_OUTSIDE_TRIP_DATES` | Conferma di una scheda il cui orario cade fuori dalle date del viaggio. |
 | `409` | `IDEMPOTENCY_KEY_REUSED` | Stessa `Idempotency-Key` inviata con un payload diverso. |
 | `410` | `INVITE_EXPIRED` | Codice invito scaduto: l'`ADMIN` deve rigenerarlo. |
 | `409` | `PAYERS_SUM_MISMATCH` | La somma di `expense_payers` differisce da `amount_base`. |

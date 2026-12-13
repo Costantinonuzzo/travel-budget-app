@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AppLayout } from "@/components/AppLayout";
 import { restoreSession } from "@/features/auth/api";
+import { BoardPage } from "@/features/board-itinerary/BoardPage";
+import { ItineraryPage } from "@/features/board-itinerary/ItineraryPage";
 import { GuestOnly, RequireAuth } from "@/features/auth/guards";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RegisterPage } from "@/features/auth/RegisterPage";
 import { CreateTripPage } from "@/features/trips/CreateTripPage";
 import { InvitePage } from "@/features/trips/InvitePage";
 import { TripPage } from "@/features/trips/TripPage";
+import { TripShell } from "@/features/trips/TripShell";
 import { TripsPage } from "@/features/trips/TripsPage";
 
 export default function App() {
@@ -28,7 +31,11 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/trips" element={<TripsPage />} />
           <Route path="/trips/new" element={<CreateTripPage />} />
-          <Route path="/trips/:tripId" element={<TripPage />} />
+          <Route path="/trips/:tripId" element={<TripShell />}>
+            <Route index element={<TripPage />} />
+            <Route path="board" element={<BoardPage />} />
+            <Route path="itinerary" element={<ItineraryPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/trips" replace />} />

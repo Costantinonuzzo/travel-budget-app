@@ -298,7 +298,6 @@ async def update_trip(db: AsyncSession, access: TripAccess, data: TripUpdate) ->
         old = _snapshot(trip, tuple(changed))
         for field, value in changed.items():
             setattr(trip, field, value)
-        # Le tappe fuori dalle nuove date passeranno a NEEDS_RESCHEDULE con il taglio proposte
         audit_service.record(
             db,
             trip_id=trip.id,
@@ -309,6 +308,11 @@ async def update_trip(db: AsyncSession, access: TripAccess, data: TripUpdate) ->
             old=old,
             new=changed,
         )
+        if {"start_date", "end_date"} & changed.keys():
+            # Import locale: item_service dipende da questo modulo (TripAccess)
+            from app.services.item_service import flag_items_outside_dates
+
+            await flag_items_outside_dates(db, trip, access.user.id)
         await db.commit()
     return await get_trip(db, access)
 
