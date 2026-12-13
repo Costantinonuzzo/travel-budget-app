@@ -93,7 +93,7 @@ def is_outside_trip_dates(item: TripItem, trip: Trip) -> bool:
     return trip.end_date is not None and last > trip.end_date
 
 
-def _share(cost: Decimal, mode: str, participants: int) -> Decimal | None:
+def share_of(cost: Decimal, mode: str, participants: int) -> Decimal | None:
     if mode == PricingMode.FIXED_PER_PERSON:
         return cost
     if participants == 0:
@@ -201,7 +201,7 @@ async def _build(
                 "original_currency": item.original_currency,
                 # v0.1 mono-valuta: tasso 1, il contratto è già pronto per la v1.0
                 "estimated_cost_base": item.estimated_cost_original,
-                "share_per_person": _share(
+                "share_per_person": share_of(
                     item.estimated_cost_original, item.pricing_mode, participants
                 ),
                 "participants_count": participants,
