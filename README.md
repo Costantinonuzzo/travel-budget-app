@@ -93,6 +93,7 @@ Gli stessi comandi girano in CI a ogni push e pull request.
 - **Fase A (fondamenta):** completata.
 - **Fase B, taglio 1 (autenticazione):** completato. Tabelle `users` e `refresh_tokens` (prima migrazione), endpoint `register`, `login`, `refresh` con rotazione e rilevamento riuso, `logout`, `logout-all`, `GET`/`PATCH /users/me`; pagine di accesso e registrazione, rotte protette e sessione ripristinata al ricarico.
 - **Fase B, taglio 2 (viaggi, inviti e membri):** completato. Tabelle `trips`, `trip_members` e `audit_logs` (seconda migrazione); creazione e modifica dei viaggi, link di invito con scadenza e rigenerazione, anteprima pubblica e ingresso, ruoli con almeno un admin garantito, uscita e rientro, budget personali privati, storico attività. Nel frontend: elenco viaggi, creazione, pagina del viaggio e pagina di invito.
-- **Prossimo taglio:** budget personale e semaforo di sostenibilità.
+- **Fase B, taglio 3 (proposte, voti e itinerario):** completato. Tabelle `trip_items`, `item_votes` e `item_participants` (terza migrazione); lavagna delle proposte con voti, conferma nell'itinerario riservata all'admin, partecipazione alle singole tappe con quota a testa stimata, tappe da riprogrammare quando cambiano le date del viaggio. Nel frontend: schede Panoramica, Proposte e Itinerario del viaggio.
+- **Prossimo taglio:** budget personale e semaforo di sostenibilità (usa i costi delle proposte e delle tappe confermate).
 
 Vedi [`docs/01-product/roadmap_di_progetto_travel_budget_app.md`](docs/01-product/roadmap_di_progetto_travel_budget_app.md).
