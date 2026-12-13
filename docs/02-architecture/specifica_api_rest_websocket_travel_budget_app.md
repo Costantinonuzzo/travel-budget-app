@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B). v1.3: proposte, voti, conferma e partecipazione allineati all'implementazione (§2.4), con la convenzione sugli orari delle tappe
+**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza; `GET /trips`, dettagli di viaggi, inviti, membri e storico allineati all'implementazione (Fase B). v1.3: proposte, voti, conferma e partecipazione allineati all'implementazione (§2.4), con la convenzione sugli orari delle tappe. v1.4: budget personale e semaforo allineati all'implementazione (§2.3)
 
 **Riferimenti:** `database-schema.md`, `business-rules.md`, `roadmap.md`
 
@@ -105,10 +105,18 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/trips/{trip_id}/budget/summary` | `PARTICIPANT` | Restituisce la barra tripartita personale ($S$, $P$, $R$), breakdown per categoria e il **Semaforo di Gruppo** calcolato lato server senza esporre i budget altrui. |
-| `POST` | `/trips/{trip_id}/budget/simulate` | `PARTICIPANT` | Simula l'impatto sul proprio budget e sul semaforo di gruppo aggiungendo un ipotetico `item_id` (usato in anteprima prima di votare o confermare). |
+| `GET` | `/trips/{trip_id}/budget/summary` | `PARTICIPANT` | Restituisce la barra tripartita personale ($S$, $P$, $R$), il dettaglio per categoria e il **Semaforo di Gruppo** calcolato lato server senza esporre i budget altrui. |
+| `POST` | `/trips/{trip_id}/budget/simulate` | `PARTICIPANT` | Body `{ "item_id": "..." }`. Simula la conferma di una scheda del viaggio (di solito una proposta) e restituisce `my_share`, il riepilogo attuale (`current`) e quello simulato (`simulated`). Non scrive nulla. Scheda inesistente o di un altro viaggio: `404`. |
 
-*Query param opzionale su entrambi:* `?scope=CONFIRMED` (default) oppure `?scope=ALL` (include i membri `MAYBE` nel divisore dei costi condivisi).
+*Query param opzionale su entrambi:* `?scope=CONFIRMED` (default) oppure `?scope=ALL` (include i membri `MAYBE` nel divisore dei costi condivisi). Un valore diverso risponde `422`.
+
+**Regole di calcolo (`v0.1`):**
+* **Viaggiatori:** i membri `CONFIRMED` (e `MAYBE` con `scope=ALL`) con ruolo `EDITOR` o `ADMIN`. I `VIEWER` non dividono costi e non entrano nel semaforo.
+* **Pianificato ($P$):** somma delle proprie quote sulle schede `CONFIRMED` e `NEEDS_RESCHEDULE` a cui si partecipa. Le proposte in lavagna non contano: servono solo a `simulate`. Quota: costo diviso tra i viaggiatori che partecipano alla scheda (`TOTAL_SHARED`, arrotondata al centesimo) oppure prezzo fisso (`FIXED_PER_PERSON`). Il divisore include sempre chi guarda: un membro `MAYBE` con `scope=CONFIRMED` vede quanto spenderebbe venendo.
+* **Speso ($S$):** proprie quote sulle spese reali. Fino al taglio spese vale `"0.00"`.
+* **Residuo ($R$):** `budget_limit - (S + P)`, può essere negativo; `null` (con `utilization_pct`) se non si è indicato un budget. Con budget `0` la percentuale è `null`.
+* **Semaforo:** per ogni viaggiatore del perimetro che ha indicato un budget si calcola $(S + P) / \text{budget}$; vince il caso peggiore. `GREEN` fino all'80% compreso, `YELLOW` oltre l'80% e fino al 100%, `RED` oltre il 100%. Se nessuno ha indicato un budget lo stato è `NO_DATA`. `members_in_scope` e `members_with_budget` permettono di mostrare *"Calcolato su X di Y partecipanti"*.
+* **Soglia comune:** `common_threshold` (il budget più basso tra i `CONFIRMED`) compare solo se il viaggio ha `budget_visibility = PUBLIC`; con budget privati rivelerebbe la cifra di qualcuno.
 
 **Esempio — `GET /api/v1/trips/{trip_id}/budget/summary?scope=CONFIRMED` (Response `200`):**
 ```json
@@ -116,6 +124,8 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "base_currency": "EUR",
   "scope": "CONFIRMED",
   "active_participants_count": 4,
+  "confirmed_count": 4,
+  "maybe_count": 1,
   "personal": {
     "budget_limit": "850.00",
     "spent": "210.00",
@@ -133,7 +143,10 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
   "group_semaphore": {
     "status": "YELLOW",
     "message": "Vicino al limite per almeno un partecipante",
-    "common_threshold_visible": false
+    "members_in_scope": 4,
+    "members_with_budget": 3,
+    "common_threshold_visible": false,
+    "common_threshold": null
   }
 }
 ```
@@ -202,7 +215,7 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 }
 ```
 
-*Quando arriverà il semaforo di gruppo (§2.3), il client dopo una conferma rileggerà `GET /budget`: la risposta di `confirm` resta la scheda.*
+*Dopo una conferma il client rilegge `GET /budget/summary`: la risposta di `confirm` resta la scheda. Prima di confermare, il client chiama `simulate` e, se il semaforo simulato è `RED`, chiede un ok esplicito (regole di business §3).*
 
 ### 2.5 Spese Reali e Split Contabile
 

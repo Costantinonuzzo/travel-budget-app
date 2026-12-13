@@ -102,6 +102,8 @@ Se l'utente autenticato ha ruolo `VIEWER`, il componente `RoleGuard` nasconde au
     *   **Barra Tripartita:** segmento pieno per **Speso ($S$)**, segmento tratteggiato per **Pianificato ($P$)**, area vuota per **Residuo ($R$)**. Se $R < 0$, la barra passa in rosso evidenziando lo sforamento esatto.
     *   **Cassetto Espandibile:** Un clic sulla barra mostra il dettaglio per categoria (`TRANSPORT`, `ACCOMMODATION`, `ACTIVITY`, `FOOD`, `OTHER`) e il link diretto per aggiornare il proprio `personal_budget_limit` (`PATCH /members/me`).
 
+*   **Implementato in `v0.1` (Fase B):** riquadro *Budget* sopra le schede del viaggio, solo per i partecipanti. Pillola del semaforo con il messaggio del server (il colore è ripetuto in testo per gli screen reader), avviso *"Calcolato su X di Y partecipanti"*, soglia comune solo con budget pubblici. Barra tripartita con *Speso*, *Pianificato* e *Ti restano* (*Oltre il budget* in rosso se si sfora); senza budget personale compare il link *Indica il tuo budget*. Selettore *Solo confermati (N) / Anche in forse (M)* visibile solo se ci sono membri in forse; la scelta vale anche per *Simula impatto* e resta nello store `tripUiStore`. Dettaglio per categoria a scomparsa.
+
 ### 4.3 Schermata 3 — Lavagna Proposte & Itinerario Giornaliero
 
 *   **Tab Proposte (Fase Decisionale):**
@@ -109,7 +111,7 @@ Se l'utente autenticato ha ruolo `VIEWER`, il componente `RoleGuard` nasconde au
     *   **Card Proposta:** Titolo, categoria, link esterno, costo totale + **tua quota stimata**, pulsanti voto rapido (`APPROVE` / `NEUTRAL` / `OPPOSE`) con contatori.
     *   **Anteprima Impatto ("What-if"):** Pulsante *"Simula impatto"* (`POST /budget/simulate`) che mostra un banner inline con il nuovo residuo personale e l'eventuale cambio colore del semaforo di gruppo.
     *   **CTA Conferma (`ADMIN`):** Visibile solo all'`ADMIN` in `v0.1`. Se il semaforo previsto è `RED`, richiede conferma esplicita prima dell'invio.
-*   **Implementato in `v0.1` (Fase B):** form proposta con scelta obbligatoria tra *Costo totale da dividere* e *Prezzo a persona*, importo con virgola, link solo `http`/`https` (si aggiunge `https://` se manca), orari come ora della destinazione mostrati senza conversioni di fuso; card con *"≈ X a testa (su N)"*, voti `Favorevole` / `Indifferente` / `Contrario` con contatori (`aria-pressed`), badge *Da votare*, modifica per tutti i partecipanti ed eliminazione per admin o autore. *Simula impatto* e la conferma esplicita con semaforo `RED` arrivano con il taglio budget.
+*   **Implementato in `v0.1` (Fase B):** form proposta con scelta obbligatoria tra *Costo totale da dividere* e *Prezzo a persona*, importo con virgola, link solo `http`/`https` (si aggiunge `https://` se manca), orari come ora della destinazione mostrati senza conversioni di fuso; card con *"≈ X a testa (su N)"*, voti `Favorevole` / `Indifferente` / `Contrario` con contatori (`aria-pressed`), badge *Da votare*, modifica per tutti i partecipanti ed eliminazione per admin o autore. *Simula impatto* mostra il riquadro *"Se la confermiamo"* con la propria quota, il residuo dopo e il semaforo previsto; quando l'admin conferma, l'app simula prima e, se il semaforo diventerebbe rosso, chiede *Conferma comunque*.
 *   **Tab Itinerario (Fase Operativa):**
     *   **Banner Emergenza (condizionale):** Visibile in alto se esistono tappe in stato `NEEDS_RESCHEDULE` dopo una riduzione delle date del viaggio.
     *   **Lista Cronologica per Giorno:** Blocchi `Giorno 1`, `Giorno 2`, ecc. Le tappe `is_multi_day` (es. hotel) appaiono come badge compatto in cima ai giorni coperti.
@@ -143,6 +145,7 @@ Questa mappa collega direttamente `api-endpoints.md` alle query key di **TanStac
 | :--- | :--- | :--- |
 | Modifica proprio budget o stato | `PATCH /trips/{id}/members/me` | `['members', id]`, `['budget', id]`, `['items', id]` |
 | Voto su una proposta | `PUT /trips/{id}/items/{itemId}/vote` | `['items', id]` *(in `v0.1` la scheda restituita sostituisce quella in cache)* |
+| Simula impatto di una proposta | `POST /trips/{id}/budget/simulate` | nessuna *(sola lettura)* |
 | Conferma proposta nell'itinerario | `POST /trips/{id}/items/{itemId}/confirm` | `['items', id]`, `['budget', id]`, `['audit', id]` |
 | Toggle *"Non partecipo"* su tappa | `PUT /trips/{id}/items/{itemId}/participation` | `['items', id]`, `['budget', id]` |
 | Creazione / Modifica / Delete spesa | `POST/PATCH/DELETE /trips/{id}/expenses` | `['expenses', id]`, `['balances', id]`, `['budget', id]` |
