@@ -1,4 +1,4 @@
-import { useAuthStore } from "@/stores/authStore";
+import { type AuthUser, useAuthStore } from "@/stores/authStore";
 
 export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
@@ -24,8 +24,11 @@ export class ApiClientError extends Error {
   }
 }
 
-interface RefreshResponse {
+export interface TokenResponse {
   access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: AuthUser;
 }
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
@@ -47,29 +50,48 @@ async function toApiError(response: Response): Promise<ApiClientError> {
   });
 }
 
-// Refresh "single-flight": se più richieste ricevono 401 insieme, parte un solo
-// POST /auth/refresh e tutte attendono lo stesso esito. Con la rotazione dei
-// refresh token, due refresh paralleli farebbero scattare la revoca della sessione.
-let refreshInFlight: Promise<string | null> | null = null;
+/** Attesa prima di ritentare un refresh fallito (vedi performRefresh). */
+export const REFRESH_RETRY_DELAY_MS = 300;
 
-async function performRefresh(): Promise<string | null> {
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type RefreshOutcome = { kind: "ok"; token: string } | { kind: "rejected" } | { kind: "offline" };
+
+async function requestRefresh(): Promise<RefreshOutcome> {
   try {
     const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
       credentials: "include",
     });
-    if (!response.ok) {
-      useAuthStore.getState().clearSession();
-      return null;
-    }
-    const data = (await response.json()) as RefreshResponse;
-    useAuthStore.getState().setAccessToken(data.access_token);
-    return data.access_token;
+    if (!response.ok) return { kind: "rejected" };
+    const data = (await response.json()) as TokenResponse;
+    useAuthStore.getState().setSession(data.access_token, data.user);
+    return { kind: "ok", token: data.access_token };
   } catch {
-    // Rete assente: non distruggiamo la sessione, la prossima richiesta riproverà.
-    return null;
+    return { kind: "offline" };
   }
 }
+
+async function performRefresh(): Promise<string | null> {
+  let outcome = await requestRefresh();
+  if (outcome.kind === "rejected") {
+    // Con più schede aperte, un'altra può aver appena ruotato il cookie: il browser
+    // ora ha quello nuovo, quindi un secondo tentativo ravvicinato di solito riesce.
+    await sleep(REFRESH_RETRY_DELAY_MS);
+    outcome = await requestRefresh();
+  }
+  if (outcome.kind === "ok") return outcome.token;
+  // Rete assente: non distruggiamo una sessione esistente, la prossima richiesta riproverà.
+  if (outcome.kind === "rejected" || useAuthStore.getState().status === "unknown") {
+    useAuthStore.getState().clearSession();
+  }
+  return null;
+}
+
+// Refresh "single-flight": se più richieste ricevono 401 insieme, parte un solo
+// POST /auth/refresh e tutte attendono lo stesso esito. Con la rotazione dei
+// refresh token, due refresh paralleli farebbero scattare la revoca della sessione.
+let refreshInFlight: Promise<string | null> | null = null;
 
 export function refreshAccessToken(): Promise<string | null> {
   refreshInFlight ??= performRefresh().finally(() => {

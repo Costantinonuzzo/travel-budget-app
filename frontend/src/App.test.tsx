@@ -1,41 +1,142 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import App from "./App";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import { useAuthStore } from "@/stores/authStore";
+import { apiError, jsonResponse, mockApi, tokenResponse } from "@/test/mockApi";
+import { renderApp, resetAuthStore } from "@/test/renderApp";
 
-function renderApp() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <App />
-    </QueryClientProvider>,
-  );
-}
+const noSession = () => apiError(401, "REFRESH_TOKEN_INVALID");
 
-describe("App", () => {
-  it("mostra ambiente pronto quando API e database rispondono", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.resolve(Response.json({ status: "ok", database: "connected" }))),
-    );
-    renderApp();
-    expect(await screen.findByText("Ambiente locale pronto")).toBeInTheDocument();
+describe("App: sessione e autenticazione", () => {
+  beforeEach(() => {
+    resetAuthStore();
   });
 
-  it("segnala il database giù quando il backend risponde 503", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(Response.json({ status: "degraded", database: "unreachable" }, { status: 503 })),
-      ),
-    );
-    renderApp();
-    expect(await screen.findByText("Database non raggiungibile")).toBeInTheDocument();
+  it("senza sessione valida porta alla pagina di accesso", async () => {
+    mockApi({ "POST /api/v1/auth/refresh": noSession });
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Accedi" })).toBeInTheDocument();
+    expect(useAuthStore.getState().status).toBe("anonymous");
   });
 
-  it("segnala il backend spento quando la rete fallisce", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
-    renderApp();
-    expect(await screen.findByText("Backend non raggiungibile")).toBeInTheDocument();
+  it("ripristina la sessione dal cookie dopo un ricaricamento", async () => {
+    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()) });
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(useAuthStore.getState().accessToken).toBe("access-1");
+  });
+
+  it("accede con email e password e mostra la home", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      "POST /api/v1/auth/refresh": noSession,
+      "POST /api/v1/auth/login": () => jsonResponse(200, tokenResponse()),
+    });
+    renderApp("/login");
+
+    await user.type(await screen.findByLabelText("Email"), "marco@example.com");
+    await user.type(screen.getByLabelText("Password"), "viaggio-a-lisbona");
+    await user.click(screen.getByRole("button", { name: "Accedi" }));
+
+    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+    expect(calls).toContain("POST /api/v1/auth/login");
+  });
+
+  it("mostra un messaggio chiaro con credenziali errate", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "POST /api/v1/auth/refresh": noSession,
+      "POST /api/v1/auth/login": () => apiError(401, "INVALID_CREDENTIALS", "Email o password non corretti."),
+    });
+    renderApp("/login");
+
+    await user.type(await screen.findByLabelText("Email"), "marco@example.com");
+    await user.type(screen.getByLabelText("Password"), "sbagliata");
+    await user.click(screen.getByRole("button", { name: "Accedi" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Email o password non corretti.");
+  });
+
+  it("in registrazione valida la password prima di chiamare il server", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({ "POST /api/v1/auth/refresh": noSession });
+    renderApp("/register");
+
+    await user.type(await screen.findByLabelText("Nome visualizzato"), "Marco");
+    await user.type(screen.getByLabelText("Email"), "marco@example.com");
+    await user.type(screen.getByLabelText("Password"), "corta");
+    await user.type(screen.getByLabelText("Conferma password"), "diversa");
+    await user.click(screen.getByRole("button", { name: "Crea account" }));
+
+    expect(await screen.findByText("Almeno 10 caratteri.")).toBeInTheDocument();
+    expect(screen.getByText("Le due password non coincidono.")).toBeInTheDocument();
+    expect(calls).not.toContain("POST /api/v1/auth/register");
+  });
+
+  it("mostra sotto il campo l'errore di password del server", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "POST /api/v1/auth/refresh": noSession,
+      "POST /api/v1/auth/register": () =>
+        apiError(422, "VALIDATION_ERROR", "I dati inviati non rispettano lo schema atteso.", {
+          fields: [
+            {
+              loc: ["body", "password"],
+              msg: "Value error, Questa password è tra le più usate: scegline una meno prevedibile.",
+              type: "value_error",
+            },
+          ],
+        }),
+    });
+    renderApp("/register");
+
+    await user.type(await screen.findByLabelText("Nome visualizzato"), "Marco");
+    await user.type(screen.getByLabelText("Email"), "marco@example.com");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.type(screen.getByLabelText("Conferma password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Crea account" }));
+
+    expect(
+      await screen.findByText("Questa password è tra le più usate: scegline una meno prevedibile."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("dopo la registrazione entra direttamente nell'app", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "POST /api/v1/auth/refresh": noSession,
+      "POST /api/v1/auth/register": () => jsonResponse(201, tokenResponse()),
+    });
+    renderApp("/register");
+
+    await user.type(await screen.findByLabelText("Nome visualizzato"), "Marco");
+    await user.type(screen.getByLabelText("Email"), "marco@example.com");
+    await user.type(screen.getByLabelText("Password"), "tre gatti a Lisbona");
+    await user.type(screen.getByLabelText("Conferma password"), "tre gatti a Lisbona");
+    await user.click(screen.getByRole("button", { name: "Crea account" }));
+
+    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
+  });
+
+  it("esce e torna alla pagina di accesso", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockApi({
+      "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()),
+      "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+    });
+    renderApp("/");
+
+    await user.click(await screen.findByRole("button", { name: "Esci" }));
+
+    expect(await screen.findByRole("heading", { name: "Accedi" })).toBeInTheDocument();
+    expect(calls).toContain("POST /api/v1/auth/logout");
+    await waitFor(() => expect(useAuthStore.getState().accessToken).toBeNull());
+  });
+
+  it("chi è già autenticato non vede la pagina di accesso", async () => {
+    mockApi({ "POST /api/v1/auth/refresh": () => jsonResponse(200, tokenResponse()) });
+    renderApp("/login");
+    expect(await screen.findByRole("heading", { name: "Ciao, Marco!" })).toBeInTheDocument();
   });
 });

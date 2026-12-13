@@ -60,7 +60,7 @@ npm ci                            # installa le versioni esatte di package-lock.
 npm run dev
 ```
 
-Apri <http://localhost:5173>: la pagina verifica il collegamento frontend → API → database.
+Apri <http://localhost:5173>: crea un account dalla pagina di registrazione ed entri nella home. Se ricarichi la pagina resti dentro (la sessione si ripristina dal cookie). Il riquadro in fondo verifica il collegamento frontend → API → database.
 In sviluppo Vite inoltra `/api` e `/health` al backend, quindi browser e API condividono la stessa origine (cookie e CORS semplici).
 
 ## Controlli di qualità
@@ -83,9 +83,15 @@ Gli stessi comandi girano in CI a ogni push e pull request.
 
 - Con `APP_ENV=production` il backend **si rifiuta di partire** se trova il segreto JWT di sviluppo, la password DB di sviluppo, `DEBUG=true`, `COOKIE_SECURE=false` o origini CORS non `https://`.
 - L'access token JWT resta solo in memoria nel browser; il refresh token vive solo in un cookie `HttpOnly` (vedi `docs/02-architecture/system_design_travel_budget_app.md` §3).
+- Gli endpoint a cookie (`/auth/refresh`, `/auth/logout`, `/auth/logout-all`) accettano solo richieste con `Origin` presente in `CORS_ORIGINS`. Se apri il frontend da un indirizzo diverso da `http://localhost:5173` o `http://127.0.0.1:5173`, aggiungilo lì. Se il tuo `backend/.env` è stato creato prima della Fase B, confrontalo con `.env.example`.
+- `login`, `register` e `refresh` hanno limiti di frequenza in memoria (`429` con `Retry-After`). In produzione dietro un reverse proxy avvia uvicorn con `--proxy-headers --forwarded-allow-ips=<ip del proxy>`, altrimenti tutti gli utenti sembrano arrivare dallo stesso IP.
 - I log del backend sono JSON con `request_id` (header `X-Request-ID`). Non loggare mai password, token o budget personali.
 - I test usano esclusivamente un database il cui nome finisce con `_test` e lo azzerano a ogni esecuzione.
 
 ## Stato
 
-Fase A (fondamenta) completata. Prossimo passo: Fase B, primo taglio verticale **autenticazione** (modelli `users` e `refresh_tokens`, prima migrazione, endpoint `register` / `login` / `refresh` / `logout`, pagine di login e registrazione). Vedi [`docs/01-product/roadmap_di_progetto_travel_budget_app.md`](docs/01-product/roadmap_di_progetto_travel_budget_app.md).
+- **Fase A (fondamenta):** completata.
+- **Fase B, taglio 1 (autenticazione):** completato. Tabelle `users` e `refresh_tokens` (prima migrazione), endpoint `register`, `login`, `refresh` con rotazione e rilevamento riuso, `logout`, `logout-all`, `GET`/`PATCH /users/me`; pagine di accesso e registrazione, rotte protette e sessione ripristinata al ricarico.
+- **Prossimo taglio:** viaggi, inviti e membri.
+
+Vedi [`docs/01-product/roadmap_di_progetto_travel_budget_app.md`](docs/01-product/roadmap_di_progetto_travel_budget_app.md).

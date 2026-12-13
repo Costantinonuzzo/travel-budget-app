@@ -37,9 +37,12 @@ class Settings(BaseSettings):
     jwt_audience: str = "travel-budget-web"
     access_token_expire_minutes: int = Field(default=30, ge=5, le=60)
     refresh_token_expire_days: int = Field(default=14, ge=1, le=30)
+    # Un refresh token appena ruotato, se riusato entro questa finestra, è trattato come
+    # una corsa tra schede del browser e non come furto (niente revoca della famiglia).
+    refresh_reuse_grace_seconds: int = Field(default=20, ge=0, le=120)
 
     cookie_secure: bool = False
-    cors_origins: list[str] = ["http://localhost:5173"]
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @property
     def is_production(self) -> bool:

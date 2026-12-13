@@ -73,12 +73,15 @@ Per evitare di mescolare logica contabile, query SQL e rotte HTTP, `backend/app/
 * **Access Token:** JWT a scadenza breve (**15–30 minuti**), inviato nell'header `Authorization: Bearer <token>`. Mantenuto solo in memoria lato client (mai in `localStorage` per ridurre la superficie di attacco XSS).
 * **Refresh Token:** Scadenza lunga (**14 giorni**), stringa opaca casuale (non JWT) consegnata **solo** nel cookie `refresh_token` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/api/v1/auth`) e mai nel body JSON. Nel database si salva soltanto l'hash SHA-256 (tabella `refresh_tokens`).
   * **Rotazione:** ogni `POST /auth/refresh` revoca il token usato e ne emette uno nuovo della stessa famiglia (`family_id`).
-  * **Rilevamento riuso:** se arriva un token già revocato, l'intera famiglia viene revocata e l'utente deve rifare login (indizio di furto del cookie).
+  * **Rilevamento riuso:** se arriva un token già revocato, l'intera famiglia viene revocata e l'utente deve rifare login (indizio di furto del cookie). Eccezione: se il token è stato ruotato da meno di `REFRESH_REUSE_GRACE_SECONDS` (default 20 secondi) la richiesta riceve `401` ma la famiglia resta valida, perché di solito sono due schede che rinnovano nello stesso momento. La riga del token viene letta con `SELECT ... FOR UPDATE`, così due rinnovi simultanei non possono emettere due successori.
   * **Revoca:** `POST /auth/logout` revoca il token corrente; `POST /auth/logout-all` e il cambio password revocano tutti i token dell'utente.
   * **CSRF:** gli endpoint basati su cookie verificano che l'header `Origin` sia tra le origini consentite, oltre alla protezione di `SameSite=Lax`.
-  * **Refresh single-flight lato client:** se più richieste ricevono `401` contemporaneamente, il client esegue un solo `POST /auth/refresh` e le altre attendono il suo esito, altrimenti la rotazione invaliderebbe le richieste parallele.
+  * **Refresh single-flight lato client:** se più richieste ricevono `401` contemporaneamente, il client esegue un solo `POST /auth/refresh` e le altre attendono il suo esito, altrimenti la rotazione invaliderebbe le richieste parallele. Se il rinnovo riceve `401`, il client riprova una sola volta dopo 300 ms (nel frattempo un'altra scheda può aver già aggiornato il cookie); se fallisce ancora chiude la sessione. Un errore di rete non chiude la sessione.
+  * **Ripristino al ricarico:** all'avvio dell'app il client chiama `POST /auth/refresh`; finché la risposta non arriva le pagine protette mostrano un caricamento, poi l'utente entra direttamente o viene mandato al login.
 * **Claim JWT verificati:** `sub`, `type = "access"`, `exp`, `iat`, `iss` e `aud`. Un token con `type` diverso viene rifiutato.
 * **Email:** normalizzata in minuscolo in ingresso e salvata come `CITEXT`, così il vincolo di unicità e il login non distinguono maiuscole e minuscole.
+* **Login senza enumerazione:** email inesistente e password errata danno lo stesso `401 INVALID_CREDENTIALS`; con email inesistente il server verifica comunque un hash fittizio, così i tempi di risposta non rivelano quali email sono registrate. Al login riuscito l'hash viene ricalcolato se i parametri Argon2 sono cambiati.
+* **Limiti di frequenza:** finestra scorrevole su `login`, `register` e `refresh` (valori nella specifica API §2.1). In `v0.1` i contatori sono in memoria (una sola istanza); in `v1.0` passano su Redis.
 
 ### 3.2 Controllo Accessi (RBAC) e Anti-Enumeration
 

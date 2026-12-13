@@ -4,7 +4,7 @@
 
 **Modulo Documentale:** `02-architecture`
 
-**Versione:** 1.1 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`
+**Versione:** 1.2 (Scope `v0.1` + predisposizione `v1.0`) — rev. 13/12/2026: refresh token in cookie, inviti con scadenza, idempotenza, audit log in `v0.1`, governance e slot rinviati a `v1.0`. v1.2: finestra di tolleranza sul riuso del refresh token, regole password e limiti di frequenza (implementazione Fase B)
 
 **Riferimenti:** `database-schema.md`, `business-rules.md`, `roadmap.md`
 
@@ -41,9 +41,22 @@ Ogni endpoint protetto verifica l'appartenenza dell'utente al `trip_id` e il ruo
 | :--- | :--- | :---: | :--- |
 | `POST` | `/auth/register` | `PUBLIC` | Registra un nuovo utente. Restituisce `access_token` e profilo nel body e imposta il cookie `refresh_token`. L'email è confrontata senza distinzione tra maiuscole e minuscole. |
 | `POST` | `/auth/login` | `PUBLIC` | Autentica via email/password. Stessa risposta di `register`. |
-| `POST` | `/auth/refresh` | `COOKIE` | Legge il cookie `refresh_token`, lo revoca e ne emette uno nuovo (rotazione), restituendo un nuovo `access_token`. Se riceve un token già revocato, revoca l'intera famiglia di sessioni (furto sospetto) e risponde `401 REFRESH_TOKEN_INVALID`. |
+| `POST` | `/auth/refresh` | `COOKIE` | Legge il cookie `refresh_token`, lo revoca e ne emette uno nuovo (rotazione), restituendo un nuovo `access_token`. Se riceve un token già revocato, revoca l'intera famiglia di sessioni (furto sospetto) e risponde `401 REFRESH_TOKEN_INVALID`. Eccezione: un token ruotato da meno di `REFRESH_REUSE_GRACE_SECONDS` (default 20 s) risponde `401` **senza** revocare la famiglia, perché è quasi sempre una corsa tra due schede aperte. |
 | `POST` | `/auth/logout` | `COOKIE` | Revoca il refresh token corrente e cancella il cookie. Risponde `204`. |
-| `POST` | `/auth/logout-all` | `AUTH` | Revoca tutti i refresh token dell'utente (logout da tutti i dispositivi). Risponde `204`. |
+| `POST` | `/auth/logout-all` | `AUTH` | Revoca tutti i refresh token dell'utente (logout da tutti i dispositivi) e cancella il cookie. Risponde `204`. |
+
+**Regole di registrazione:** password da 10 a 128 caratteri, senza obblighi di simboli o maiuscole. Vengono rifiutate le password più comuni, quelle composte da un solo carattere ripetuto e quelle uguali all'email o alla sua parte prima della `@` (`422 VALIDATION_ERROR` con il dettaglio sul campo `password`). `display_name` da 1 a 100 caratteri; `preferred_currency` codice ISO 4217 di 3 lettere maiuscole (default `EUR`). Campi non previsti nel body vengono rifiutati.
+
+**Limiti di frequenza (`429 RATE_LIMITED`, header `Retry-After`):**
+
+| Endpoint | Limite |
+| :--- | :--- |
+| `POST /auth/login` | 10 tentativi ogni 15 minuti per coppia IP + email, 50 ogni 15 minuti per IP |
+| `POST /auth/register` | 10 ogni ora per IP |
+| `POST /auth/refresh` | 120 ogni 5 minuti per IP |
+
+In `v0.1` i contatori vivono nella memoria del processo (una sola istanza del backend). Con più istanze, in `v1.0`, passano su Redis (vedi system design §7.1).
+
 **Esempio — `POST /api/v1/auth/login` (Response `200`):**
 ```json
 {
@@ -59,7 +72,7 @@ Set-Cookie: refresh_token=<opaco>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 | Metodo | Endpoint | Permessi | Descrizione |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/users/me` | `AUTH` | Profilo utente corrente e lista sintetica dei propri viaggi. |
+| `GET` | `/users/me` | `AUTH` | Profilo utente corrente e lista sintetica dei propri viaggi (la lista arriva con il taglio Viaggi; fino ad allora solo il profilo). |
 | `PATCH` | `/users/me` | `AUTH` | Aggiorna `display_name` o `preferred_currency`. |
 
 ### 2.2 Viaggi, Inviti e Membri

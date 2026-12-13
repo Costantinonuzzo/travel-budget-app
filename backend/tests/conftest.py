@@ -40,6 +40,7 @@ from sqlalchemy.pool import NullPool  # noqa: E402
 
 from alembic import command  # noqa: E402
 from app.core.database import get_db  # noqa: E402
+from app.core.rate_limit import reset_all_limiters  # noqa: E402
 from app.main import app  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -100,6 +101,13 @@ async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await outer.rollback()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters() -> Iterator[None]:
+    reset_all_limiters()
+    yield
+    reset_all_limiters()
 
 
 @pytest.fixture
