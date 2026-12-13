@@ -2,6 +2,7 @@
 
 from app.models.audit_log import AuditAction, AuditEntity, AuditLog
 from app.models.base import Base
+from app.models.expense import Expense, ExpensePayer, ExpenseSplit, IdempotencyKey, SplitMode
 from app.models.item import (
     ItemCategory,
     ItemParticipant,
@@ -28,6 +29,10 @@ __all__ = [
     "AuditLog",
     "Base",
     "BudgetVisibility",
+    "Expense",
+    "ExpensePayer",
+    "ExpenseSplit",
+    "IdempotencyKey",
     "ItemCategory",
     "ItemParticipant",
     "ItemStatus",
@@ -36,6 +41,7 @@ __all__ = [
     "ParticipationStatus",
     "PricingMode",
     "RefreshToken",
+    "SplitMode",
     "Trip",
     "TripItem",
     "TripMember",

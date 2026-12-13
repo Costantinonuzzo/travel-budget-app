@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from app.models import AuditAction, AuditEntity, BudgetVisibility, MemberRole, ParticipationStatus
-from app.schemas.common import Money
+from app.schemas.common import Money, SignedMoney
 from app.schemas.user import CurrencyCode
 
 TripTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
@@ -165,7 +165,9 @@ class MemberOut(BaseModel):
 
 class LeaveResult(BaseModel):
     participation_status: ParticipationStatus
-    open_balance: Money
+    open_balance: SignedMoney = Field(
+        description="Pagato meno dovuto: positivo se il gruppo ti deve, negativo se devi tu"
+    )
 
 
 class AuditLogOut(BaseModel):
